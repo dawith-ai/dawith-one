@@ -12,9 +12,13 @@ export function insurance(taxable, r) {
   const np = cut(Math.floor(npBase / 1000) * 1000 * r.np / 100), hi = cut(taxable * r.hi / 100), ltc = cut(hi * r.ltc / 100), ei = cut(taxable * r.ei / 100);
   return { np, hi, ltc, ei };
 }
+// Paid hours in a month for a week of `h` hours, the paid weekly rest included from 15 hours up: 209 for a 40 hour week.
+export const monthHours = h => { const w = h > 0 && h < 40 ? h : 40; return Math.ceil((w >= 15 ? w * 1.2 : w) * 365 / 84); };
+// First day of the three months before leaving. The end of a long month goes back to the last day of a short one.
+export const wageFrom = leaveDate => { const e = new Date(Date.parse(leaveDate) + 864e5), y = e.getUTCFullYear(), m = e.getUTCMonth() - 3; return new Date(Date.UTC(y, m, Math.min(e.getUTCDate(), new Date(Date.UTC(y, m + 1, 0)).getUTCDate()))).toISOString().slice(0, 10); };
 export function severance({ joined, leaveDate, wage3, bonus = 0, annual = 0, ordinary = 0, exclDays = 0, exclPay = 0, nontax = 0, deferred = 0 }) {
   const day = 864e5, L = Date.parse(leaveDate), days = Math.round((L - Date.parse(joined)) / day) + 1;
-  const s = new Date(L + day); s.setUTCMonth(s.getUTCMonth() - 3); const span = Math.round((L + day - s) / day);
+  const span = Math.round((L + day - Date.parse(wageFrom(leaveDate))) / day);
   // Excluded leave periods drop out of both sides; the ordinary daily wage is the legal floor.
   const avg = Math.max(ordinary, (wage3 - exclPay + bonus * 3 / 12 + annual * 3 / 12) / Math.max(1, span - exclDays)), amount = days >= 365 ? cut(avg * 30 * days / 365) : 0;
   const n = Math.max(1, Math.ceil(days / 365)), ded = n <= 5 ? 1e6 * n : n <= 10 ? 5e6 + 2e6 * (n - 5) : n <= 20 ? 15e6 + 25e5 * (n - 10) : 40e6 + 3e6 * (n - 20);

@@ -2,7 +2,7 @@
 // COLUMNS[type] = ['key:label:format|…', store => record => values]
 import { today, addDays, addMonths, dayDiff } from './db.mjs';
 import { stock, partnerBal, lineTotal, won, balances, acc } from './ledger.mjs';
-import { orderRemain, poRemain, monthEnd, termDays } from './domain.mjs';
+import { orderRemain, poRemain, monthEnd, termDays, worked } from './domain.mjs';
 
 const sum = (a, f = x => x) => a.reduce((x, y) => x + (Number(f(y)) || 0), 0), pct = (a, b) => b ? Math.round(a / b * 1000) / 10 : 0;
 const group = (a, f) => a.reduce((m, x) => { (m[f(x)] ??= []).push(x); return m; }, {});
@@ -60,7 +60,7 @@ export const COLUMNS = {
   extledger: ['gl:우리 장부:won|gap:차이:won', s => { const B = {}; return r => { const gl = (B[r.month] ??= balances(s, { to: monthEnd(r.month) }))[r.account]?.bal || 0; return { gl: Math.abs(gl), gap: Math.abs(gl) - r.amount }; }; }],
   asset: ['accum:상각 누계:won|book:장부가:won|rest:남은 개월:num', () => r => { const a = r.accum || 0, m = dayDiff(r.date, today()) / 30.4; return { accum: a, book: r.cost - a, rest: ['처분', '폐기'].includes(r.status) ? undefined : Math.max(0, Math.ceil(r.life - m)) }; }],
   employee: ['years:근속(년):num|dday:계약 만료까지:num', () => r => ({ years: r.joined ? +(dayDiff(r.joined, r.left || today()) / 365.25).toFixed(1) : undefined, dday: r.status === '퇴사' ? undefined : till(r.contractEnd) })],
-  attend: ['hours:근무시간:num', s => { const G = Object.fromEntries(s.all('workgroup').map(g => [g.id, g.rest ?? 60])), E = Object.fromEntries(s.all('employee').map(e => [e.id, e.group])), min = t => +t.slice(0, 2) * 60 + +t.slice(3); return r => { if (!r.in || !r.out) return {}; let m = min(r.out) - min(r.in); if (m < 0) m += 1440; return { hours: +(Math.max(0, m - (m > 240 ? G[E[r.employee]] ?? 60 : 0)) / 60).toFixed(1) }; }; }],
+  attend: ['hours:근무시간:num', s => { const E = new Map(s.all('employee').map(e => [e.id, e.group])); return r => r.in && r.out ? { hours: +(worked(r, s.get(E.get(r.employee), 'workgroup')) / 60).toFixed(1) } : {}; }],
   severance: ['due:지급 기한|left:남은 날:num|warn:기한 상태', s => { const n = s.policy('hr', 'sevWarn'); return r => { const due = addDays(r.leaveDate, 14), d = dayDiff(today(), due); return { due, left: r.status === '계산' ? d : undefined, warn: r.status !== '계산' ? '' : d < 0 ? '기한 지남' : d <= n ? '임박' : '' }; }; }],
   compday: ['end:사용 기한', s => { const n = s.policy('hr', 'compMonths'); return r => ({ end: r.status === '승인' && n ? addMonths(r.date, n) : undefined }); }],
   training: dday('due', r => r.status === '미이수'),

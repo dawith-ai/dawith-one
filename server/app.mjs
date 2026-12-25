@@ -1,4 +1,4 @@
-import { randomBytes, randomUUID, scryptSync, timingSafeEqual, createCipheriv, createDecipheriv } from 'node:crypto';
+import { looseDate, looseNumber } from '../shared/loose.mjs'; import { randomBytes, randomUUID, scryptSync, timingSafeEqual, createCipheriv, createDecipheriv } from 'node:crypto';
 import { Store, Fail, fail, mint, sha, today, addDays } from './db.mjs';
 import { E, PARAMS, SITED, customFields } from '../shared/schema.mjs'; import { columns } from './columns.mjs'; import { MODULES, viewOf } from '../shared/menu.mjs'; import { POLICIES } from '../shared/policies.mjs';
 import { CMD, HOOKS, CREATE, AUTO, FREE, SAVED, onStatus, bestPrice, docNo, autoLine, canAct, notify, attOpen, submitDue, fire, makers, openDays } from './domain.mjs';
@@ -69,13 +69,13 @@ export function createHandler(db, { key, send, files, dial, taken = () => false,
   function validate(c, d, body, old) {
     const s = c.s, o = {};
     const one = (f, v, where = '') => {
-      if (v === '' || v === null || v === undefined) { if (f.required) fail(`${where}${f.label}을(를) 입력하세요`); return undefined; }
+      if (v === '' || v === null || v === undefined || typeof v === 'string' && !v.trim()) { if (f.required) fail(`${where}${f.label}을(를) 입력하세요`); return undefined; }
       if (f.type === 'number') { v = typeof v === 'string' ? Number(v.replaceAll(',', '')) : v; if (!Number.isFinite(v)) fail(`${where}${f.label}은(는) 숫자여야 합니다`); if (v < 0 && !['move', 'yearend', 'corp'].includes(d.key)) fail(`${where}${f.label}은(는) 0 이상이어야 합니다`); return v; }
       if (f.type === 'bool') return v === true || v === 'true' || v === '1' || v === 'on';
       v = String(v).trim(); if (v.length > 20000) fail(`${f.label}이(가) 너무 깁니다`);
       if (f.type === 'date' && !isDate(v)) fail(`${where}${f.label} 날짜가 올바르지 않습니다`);
       if (f.type === 'time' && !/^([01]\d|2[0-3]):[0-5]\d$/.test(v)) fail(`${where}${f.label}은(는) 09:30처럼 적으세요`);
-      if (f.type === 'select' && !f.opts.includes(v)) fail(`${where}${f.label} 값이 올바르지 않습니다`);
+      if (f.type === 'select' && !f.opts.includes(v)) fail(`${where}${f.label}에 "${v.slice(0, 30)}"은(는) 쓸 수 없습니다. ${f.opts.join(', ')} 가운데 하나로 적으세요`);
       if (f.type === 'ref' && !s.get(v, f.ref) || f.site && s.get(v).kind !== '지점') fail(`${where}${f.label}을(를) 목록에서 고르세요`);
       if (f.type === 'file' && !db.prepare('SELECT 1 FROM files WHERE id=? AND company=?').get(v.split('|')[0], s.co)) fail('첨부 파일을 찾을 수 없습니다');
       return v;
@@ -85,6 +85,14 @@ export function createHandler(db, { key, send, files, dial, taken = () => false,
     if ('month' in o && o.month && !/^\d{4}-(0[1-9]|1[0-2])$/.test(o.month)) fail('월은 2026-12처럼 적으세요');
     for (const f of customFields(s.all('customfield'), d.key)) o[f.key] = f.key in body ? one(f, body[f.key]) : old ? old[f.key] : one(f, f.def);
     return o;
+  }
+  // Which rows of a file are already here. The same bank line may honestly occur twice, so those are counted, not just compared.
+  function known(s, type) {
+    const num = v => String(v ?? '').replace(/\D/g, ''), flat = v => String(v ?? '').replace(/\s/g, '').toLowerCase(), have = new Map(), add = k => have.set(k, (have.get(k) || 0) + 1);
+    if (type === 'stmt') { const key = r => [r.source, r.bank || r.card || '', r.date, Number(r.in) || 0, Number(r.out) || 0, flat(r.name)].join('|'); for (const r of s.all('stmt')) add(key(r)); return r => { const k = key(r), left = have.get(k) || 0; if (left) have.set(k, left - 1); return left > 0; }; }
+    const keys = { item: r => [flat(r.code)], account: r => [flat(r.code)], employee: r => [flat(r.code)] }[type]; if (keys) { for (const r of s.all(type)) add(keys(r)[0]); return r => { const k = keys(r)[0]; if (!k) return false; const hit = have.has(k); add(k); return hit; }; }
+    if (type === 'partner') { const no = new Set, name = new Map; const put = r => { if (num(r.bizno)) no.add(num(r.bizno)); name.set(flat(r.name), [...name.get(flat(r.name)) || [], num(r.bizno)]); }; s.all('partner').forEach(put); return r => { const b = num(r.bizno), same = name.get(flat(r.name)); const hit = b ? no.has(b) || !!same?.includes('') : !!same; if (!hit && flat(r.name)) put(r); return hit; }; }
+    return () => false;
   }
   function create(c, d, body) {
     const s = c.s; let o = validate(c, d, body), status = d.st?.[0]; if (SITED.has(d.key) && o.corp) s.corp = o.corp;
@@ -97,6 +105,7 @@ export function createHandler(db, { key, send, files, dial, taken = () => false,
     if (d.key === 'employee') o.kind ||= '정규직'; if (d.key === 'extdoc' && !o.no) o.no = docNo(s, s.policy('approval', o.kind === '접수' ? 'recvNo' : 'sendNo'), o.kind, s.get(o.dept)?.name, o.date);
     if (d.seq && !o.no) o.no = s.seq(d.seq, o.date || today());
     for (const u of { item: ['code'], account: ['code'], employee: ['code'], rasset: ['serial'] }[d.key] || []) if (s.all(d.key).some(x => x[u] === o[u])) fail(`이미 쓰는 ${d.fields.find(f => f.key === u).label}입니다`);
+    if (d.key === 'partner' && o.bizno) { const num = v => String(v || '').replace(/\D/g, ''), same = s.all('partner').find(p => num(p.bizno) === num(o.bizno)); if (same) s.warn(`사업자번호가 같은 거래처가 이미 있습니다: ${same.name}`); }
     let r; const h = d.hook && CREATE[d.hook]; if (h) r = h(s, o); else { r = s.ins(d.key, o, status); if (d.hook) HOOKS[d.hook](s, r); }
     if (d.key === 'order') fire(s, '수주 확정', r, r.no); SAVED[d.key]?.(s, s.get(r.id));
     if (d.key === 'task' && o.assignee && o.assignee !== c.emp) c.notify = notify(s, o.assignee, `새 업무: ${o.name}`, 'work/e:task?assignee=me');
@@ -245,14 +254,16 @@ export function createHandler(db, { key, send, files, dial, taken = () => false,
     // Vouchers from another program: one row per line, rows with the same date and number make one voucher.
     'POST importjournal'(c, b) {
       if (lvl(c, 'accounting') < 3) fail('회계 관리자만 전표를 옮겨 올 수 있습니다', 403); if (!Array.isArray(b.rows) || !b.rows.length || b.rows.length > 20000) fail('한 번에 20,000줄까지 넣을 수 있습니다');
-      const day = v => { const d = String(v || '').trim().replace(/[./]/g, '-').replace(/^(\d{4})(\d\d)(\d\d)/, '$1-$2-$3').slice(0, 10); return isDate(d) ? d : null; }, n = v => { const x = Number(String(v ?? '').replace(/[,\s원]/g, '') || 0); return Number.isFinite(x) ? x : NaN; }, AC = c.s.all('account'), PT = c.s.all('partner'), G = new Map(), done = new Set(c.s.all('journal', j => j.source === '옮겨 오기').map(j => j.srcId)); let skip = 0, last;
+      const day = v => { const d = looseDate(v); return isDate(d) ? d : null; }, n = v => { const x = Number(looseNumber(v) || 0); return Number.isFinite(x) ? x : NaN; }, AC = c.s.all('account'), PT = c.s.all('partner'), G = new Map(), done = new Set(c.s.all('journal', j => j.source === '옮겨 오기').map(j => j.srcId)); let skip = 0, last;
       b.rows.forEach((r, i) => { const at = `${i + 1}번째 줄: `, date = day(r.date) || !r.date && last || fail(at + '전표일자를 확인하세요'); last = date; const t = String(r.account || '').trim(), a = AC.find(x => x.code === t.split(/\s/)[0] || x.name === t) || fail(`${at}계정과목 "${t}"이(가) 없습니다. 계정과목을 먼저 가져오세요`), debit = n(r.debit), credit = n(r.credit); if (isNaN(debit) || isNaN(credit)) fail(at + '금액을 확인하세요'); const p = r.partner && (PT.find(x => x.name === String(r.partner).trim() || x.bizno === r.partner) || fail(`${at}거래처 "${r.partner}"이(가) 없습니다. 거래처를 먼저 가져오세요`)), k = date + '|' + (r.no || ''); if (!G.has(k)) G.set(k, []); const [dr, cr] = debit < 0 || credit < 0 ? [Math.max(0, debit) + Math.max(0, -credit), Math.max(0, credit) + Math.max(0, -debit)] : [debit, credit]; if (dr || cr) G.get(k).push({ account: a.id, debit: dr, credit: cr, partner: p?.id, memo: r.note }); });
       let made = 0; for (const [k, lines] of G) { if (done.has(k)) { skip++; continue; } if (!lines.length) continue; const [date, no] = k.split('|'); try { journalOf(c.s, { date, kind: '일반', note: lines[0].memo || `옮겨 온 전표 ${no}`, source: '옮겨 오기', srcId: k, lines }); } catch (e) { fail(`전표 ${date} ${no}: ${e.message}. 아무것도 저장하지 않았습니다`); } made++; }
       c.log('accounting', '전표 옮겨 오기', '', made + '건'); return { msg: `전표 ${made}건을 옮겼습니다${skip ? `. 이미 옮긴 ${skip}건은 건너뛰었습니다` : ''}` };
     },
     // How each person arranged the first screen.
     'POST homepref'(c, b) { const ids = L => (Array.isArray(L) ? L : []).map(x => String(x).slice(0, 40)).slice(0, 40), v = { user: c.user.id, order: ids(b.order), hide: ids(b.hide), make: ids(b.make) }, o = c.s.all('homepref', x => x.user === c.user.id)[0]; o ? c.s.upd(o.id, v) : c.s.ins('homepref', v); return { msg: '첫 화면을 바꿨습니다' }; },
-    'POST import/:type'(c, b, q, req, type) { const d = E[type] || fail('없는 자료입니다', 404); if (d.custom || d.ro || d.lines || !canWrite(c, d)) fail('가져올 수 없는 자료이거나 권한이 없습니다', 403); if (!Array.isArray(b.rows) || b.rows.length > 5000) fail('한 번에 5,000줄까지 넣을 수 있습니다'); let n = 0; b.rows.forEach((row, i) => { try { const o = { ...row }; for (const f of d.fields) { if (o[f.key] && f.ref) { const hit = c.s.all(f.ref).find(x => [x.name, x.code, x.no, x.id].includes(o[f.key])); if (!hit) fail(`${f.label} "${o[f.key]}"을(를) 찾을 수 없습니다`); o[f.key] = hit.id; } if (o[f.key] && f.type === 'date') o[f.key] = String(o[f.key]).replace(/[./]/g, '-').replace(/^(\d{4})(\d\d)(\d\d)$/, '$1-$2-$3').slice(0, 10); } create(c, d, o); n++; } catch (e) { if (e instanceof Fail) fail(`${i + 1}번째 줄: ${e.message}. 아무것도 저장하지 않았습니다`); throw e; } }); c.log(d.module, '파일 가져오기', d.label, n + '건'); return { msg: `${n}건을 가져왔습니다` }; },
+    'POST import/:type'(c, b, q, req, type) { const d = E[type] || fail('없는 자료입니다', 404); if (d.custom || d.ro || d.lines || !canWrite(c, d)) fail('가져올 수 없는 자료이거나 권한이 없습니다', 403); if (!Array.isArray(b.rows) || b.rows.length > 5000) fail('한 번에 5,000줄까지 넣을 수 있습니다'); let n = 0; const twice = known(c.s, d.key), skip = []; b.rows.forEach((row, i) => { try { if (!row || typeof row !== 'object') fail('자료를 읽을 수 없습니다'); const o = { ...row };
+        for (const f of d.fields) { const v = o[f.key]; if (v === undefined || v === null || v === '') continue; if (f.type === 'date') o[f.key] = looseDate(v); else if (f.type === 'number') o[f.key] = looseNumber(v); else if (f.ref) { const t = String(v).trim(), hit = c.s.all(f.ref).find(x => [x.name, x.code, x.no, x.id].some(k => k !== undefined && String(k).trim() === t)); if (!hit && t) fail(`${f.label} "${t}"을(를) 찾을 수 없습니다`); o[f.key] = hit?.id; } }
+        if (twice(o)) { skip.push(String(o.name || o.code || '').trim()); return; } create(c, d, o); n++; } catch (e) { if (e instanceof Fail) fail(`${i + 1}번째 줄: ${e.message}. 아무것도 저장하지 않았습니다`); throw e; } }); c.log(d.module, '파일 가져오기', d.label, n + '건'); return { msg: `${n}건을 가져왔습니다${skip.length ? `. 이미 있는 ${skip.length}건은 건너뛰었습니다: ${skip.slice(0, 3).join(', ')}${skip.length > 3 ? ' 등' : ''}` : ''}` }; },
     'GET r/:name'(c, b, q, req, name) { const f = Object.hasOwn(R, name) ? R[name] : fail('없는 보고서입니다', 404), ms = [...(via.r[name] || [])]; const ok = PRIVATE_REPORT.has(name) ? seesPay(c, name) : ms.some(m => lvl(c, m) >= 1); if (!ok) fail('이 보고서를 볼 권한이 없습니다', 403); for (const [k, ok] of [...['from', 'to', 'date'].map(k => [k, isDate]), ['month', v => /^(19|20|21)\d\d-(0[1-9]|1[0-2])$/.test(v)], ['year', v => /^(19|20|21)\d\d$/.test(v)], ['quarter', v => /^[1-4]$/.test(v)]]) if (q[k] === '') delete q[k]; else if (q[k] !== undefined && !ok(q[k])) fail('조회 기간을 확인하세요'); if (name === 'audit' && lvl(c, 'system') < 1) q.module = 'accounting'; if (PRIVATE_REPORT.has(name) && c.s.policy('system', 'auditReads')) c.log('hr', '조회', name); return runReport(c.s, name, q, c); },
     // approval
     'GET docs'(c) { const s = c.s; s.tx(() => submitDue(s)); const me = s.get(c.emp), adm = c.user.role === 'admin' || (c.user.perms.approval || 0) >= 3; return s.all('doc').filter(d => { const mine = d.drafter === c.emp || (!['임시저장', '예약'].includes(d.status) && d.steps.some(x => canAct(s, x.emp, c.emp))); if (mine) return true; if (['임시저장', '예약'].includes(d.status) || d.secret) return false; return adm || (d.recvDept && d.status === '승인' && d.recvDept === me?.dept) || (d.dept && d.dept === me?.dept && s.get(d.dept)?.head === c.emp); }).reverse().map(d => ({ ...d, myTurn: d.status === '진행중' && !!d.steps[d.idx] && canAct(s, d.steps[d.idx].emp, c.emp) && d.drafter !== c.emp, mine: d.drafter === c.emp, ref: d.steps.some(x => x.kind === '참조' && x.emp === c.emp), recv: !!d.recvDept && d.recvDept === me?.dept && d.status === '승인', formName: s.get(d.form)?.name, late: d.status === '진행중' ? Math.floor((Date.parse(today()) - Date.parse(d.date)) / 864e5) : 0 })); },
