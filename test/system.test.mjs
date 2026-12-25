@@ -1,4 +1,4 @@
-import test, { before, after } from 'node:test'; import assert from 'node:assert/strict'; import { start } from './util.mjs';
+import { nextOpen } from '../shared/holiday.mjs'; import test, { before, after } from 'node:test'; import assert from 'node:assert/strict'; import { start } from './util.mjs';
 import { Store, today, addDays, addMonths } from '../server/db.mjs'; import { tick } from '../server/jobs.mjs'; import { briefing } from '../server/domain.mjs';
 let s, c, co, st, me, admin2, chan; const PW = 'long-enough-1', set = (module, values) => c.ok('policy', { module, values }), at = min => new Date(Date.now() + 324e5 + min * 6e4).toISOString().slice(0, 16);
 const login = async (email, headers) => { const x = s.client(headers), r = await x('login', { code: co.code, email, password: PW }); return [x, r]; }, later = async (min, f) => { const real = Date.now; Date.now = () => real() + min * 6e4; try { return await f(); } finally { Date.now = real; } };
@@ -32,7 +32,7 @@ test('a room address takes text from other programs until it is cut', async () =
   assert.equal((await c.ok('chat/' + chan.id)).at(-1).author, '배포봇'); const L = await c.ok('roomhook/' + chan.id); assert.ok(!JSON.stringify(L).includes('hash')); assert.ok(!JSON.stringify(await c.ok('backup')).includes('배포봇","hash')); await set('messenger', { hooks: false }); assert.equal(await post(token, { text: 'x' }), 403); await set('messenger', { hooks: true }); await c.ok('roomhook/' + chan.id, { off: L[0].id }); assert.equal(await post(token, { text: 'x' }), 404);
 });
 test('morning briefing: once, on weekdays after eight, and only for people who want it', async () => {
-  st.upd(st.all('jobmark')[0].id, { brief: '' }); let d = today(); while ([0, 6].includes(new Date(d).getUTCDay())) d = addDays(d, 1); await c.ok('e/task', { name: 'T', assignee: me.emp, due: addDays(d, -1) }); const n = () => st.all('notif', x => x.user === me.id && /오늘 할 일/.test(x.text)).length, go = h => briefing(st, new Date(`${d}T${h}:00:00.000Z`)); go('07'); assert.equal(n(), 0); go('08'); go('09'); assert.equal(n(), 1); assert.match(st.all('notif', x => /오늘 할 일/.test(x.text))[0].text, /마감 업무 1건\(지남 1\)/);
+  st.upd(st.all('jobmark')[0].id, { brief: '' }); let d = nextOpen(today()); await c.ok('e/task', { name: 'T', assignee: me.emp, due: addDays(d, -1) }); const n = () => st.all('notif', x => x.user === me.id && /오늘 할 일/.test(x.text)).length, go = h => briefing(st, new Date(`${d}T${h}:00:00.000Z`)); go('07'); assert.equal(n(), 0); go('08'); go('09'); assert.equal(n(), 1); assert.match(st.all('notif', x => /오늘 할 일/.test(x.text))[0].text, /마감 업무 1건\(지남 1\)/);
   await c.ok('chatpref', { words: '', brief: false }); st.upd(st.all('jobmark')[0].id, { brief: '' }); go('09'); assert.equal(n(), 1);
 });
 test('new devices wait for approval; administrators with two-step sign-in are not locked out', async () => {

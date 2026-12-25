@@ -4,6 +4,7 @@ import { post, addMove, acc, lineTotal } from './ledger.mjs'; import { HOOKS, CM
 const ACC = `101 현금 유동자산|103 보통예금 유동자산|108 외상매출금 유동자산|110 받을어음 유동자산|120 미수금 유동자산|131 선급금 유동자산|133 선급비용 유동자산|135 부가세대급금 유동자산|146 상품 재고자산|150 제품 재고자산|153 원재료 재고자산|162 부재료 재고자산|169 재공품 재고자산|202 건물 유형자산|203 감가상각누계액(건물) 유형자산|206 기계장치 유형자산|207 감가상각누계액(기계) 유형자산|208 차량운반구 유형자산|209 감가상각누계액(차량) 유형자산|212 비품 유형자산|213 감가상각누계액(비품) 유형자산|240 소프트웨어 무형자산|251 외상매입금 유동부채|252 지급어음 유동부채|253 미지급금 유동부채|254 예수금 유동부채|255 부가세예수금 유동부채|259 선수금 유동부채|260 단기차입금 유동부채|262 미지급비용 유동부채|265 매입미결(입고미청구) 유동부채|293 장기차입금 비유동부채|294 임대보증금 비유동부채|295 퇴직급여충당부채 비유동부채|331 자본금 자본|375 이월이익잉여금 자본|401 상품매출 매출|404 제품매출 매출|411 렌탈매출 매출|451 상품매출원가 매출원가|455 제품매출원가 매출원가|533 외주가공비 매출원가|589 제조경비배부 매출원가|801 급여 판매관리비|806 퇴직급여 판매관리비|811 복리후생비 판매관리비|812 여비교통비 판매관리비|813 접대비 판매관리비|814 통신비 판매관리비|815 수도광열비 판매관리비|817 세금과공과 판매관리비|818 감가상각비 판매관리비|819 임차료 판매관리비|820 수선비 판매관리비|821 보험료 판매관리비|822 차량유지비 판매관리비|824 운반비 판매관리비|825 교육훈련비 판매관리비|826 도서인쇄비 판매관리비|830 소모품비 판매관리비|831 지급수수료 판매관리비|833 광고선전비 판매관리비|839 판매장려금 판매관리비|901 이자수익 영업외수익|904 임대료수익 영업외수익|910 외화환산이익 영업외수익|914 유형자산처분이익 영업외수익|930 잡이익 영업외수익|931 이자비용 영업외비용|955 외화환산손실 영업외비용|959 재고자산감모손실 영업외비용|960 잡손실 영업외비용|970 유형자산처분손실 영업외비용|998 법인세등 법인세비용`;
 const FORMS = [['지출결의서', '결의서 생성', '지출 목적:\n사용 내역:\n증빙:'], ['지급요청서', '결의서 생성', '지급 사유:\n지급 계좌:'], ['품의서', '없음', '배경:\n내용:\n기대 효과:'], ['구매품의서', '구매요청 생성', '구매 사유:\n품목과 수량:\n공급사:'], ['휴가신청서', '휴가 등록', '사유:\n업무 인수자:'], ['출장신청서', '없음', '출장지:\n기간:\n목적:'], ['회의록', '없음', '참석자:\n논의:\n결정:']];
 
+export const MINWAGE = [[2025, 10030], [2026, 10320], [2027, 10700]];
 export function newCompany(db, { name, email, person, password, code }) {
   const root = new Store(db, ''), id = randomUUID(); while (!code) { const c = String(randomInt(100000, 999999)); if (!db.prepare('SELECT 1 FROM companies WHERE code=?').get(c)) code = c; }
   return root.tx(() => {
@@ -15,7 +16,7 @@ export function newCompany(db, { name, email, person, password, code }) {
     const e = s.ins('employee', { code: '1001', name: person, dept: d.id, rank: s.all('rank')[0].id, joined: today(), kind: '정규직', email, dependents: 1, group: g.id }, '재직'); s.upd(d.id, { head: e.id });
     s.ins('warehouse', { code: 'W1', name: '본사 창고', kind: '일반' });
     for (const [n, effect, body] of FORMS) s.ins('form', { name: n, effect, body });
-    s.ins('rateset', { year: 2026, np: 4.75, hi: 3.595, ltc: 13.14, ei: .9, eiCo: .25, wc: .8, npMax: 6590000, npMin: 410000, name: '2026년. 공단 고시로 확인하세요. 산재 요율은 업종별로 다릅니다' }); s.ins('minwage', { year: 2025, hourly: 10030, name: '고용노동부 고시' }); s.ins('minwage', { year: 2026, hourly: 10320, name: '고용노동부 고시' });
+    s.ins('rateset', { year: 2026, np: 4.75, hi: 3.595, ltc: 13.14, ei: .9, eiCo: .25, wc: .8, npMax: 6590000, npMin: 410000, name: '2026년. 공단 고시로 확인하세요. 산재 요율은 업종별로 다릅니다' }); for (const [year, hourly] of MINWAGE) s.ins('minwage', { year, hourly, name: '고용노동부 고시' });
     s.ins('channel', { kind: 'channel', name: '전체공지', topic: '회사 전체 공지' });
     db.prepare('INSERT INTO users VALUES(?,?,?,?,?,?,?,?,1)').run(uid, id, email, person, hashPw(password), 'admin', '{}', e.id);
     s.audit('system', '회사 등록', name); return { user: db.prepare('SELECT * FROM users WHERE id=?').get(uid), code, s };

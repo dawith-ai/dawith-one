@@ -7,3 +7,6 @@ test('every menu points at a view that exists', () => {
 test('every report and list answers with demo data', async () => {
   const s = await start(true); try { const c = s.client(); await c.ok('demo', {}); for (const x of all) { const q = new URLSearchParams(x.q); if (x.t === 'r') assert.ok((await c.ok(`r/${x.name}?${q}`)).title, x.name); if (x.t === 'e' && !E[x.name].custom) assert.ok(Array.isArray((await c.ok(`e/${x.name}?${q}`)).rows), x.name); } } finally { s.stop(); }
 });
+test('short forms name real fields and keep every required one in sight', async () => {
+  const { E, BASIC } = await import('../shared/schema.mjs'); for (const [k, v] of Object.entries(BASIC)) for (const f of v.split(' ')) assert.ok(E[k].fields.some(x => x.key === f), `${k}.${f}`);
+});

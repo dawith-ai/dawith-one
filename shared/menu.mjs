@@ -47,7 +47,7 @@ export const MODULES = [
   { key: 'hr', name: '인사', desc: '근태 · 연차 · 급여', group: 'ERP', color: '#a8327e', icon: 'users', groups: g(`
     현황:: 현황 >r:hrHome
     인사관리:: 채용 >e:recruit | 근로계약서 >e:contract | 수정 확인신청 >e:profilereq | 인사기록 >e:employee | 인사 상세기록 >e:empinfo | 인사발령 >e:order2 | 부서 >e:dept | 증명서 발급 >e:cert | 근로자명부 >r:roster | 법정 의무교육 >e:training | 인사통계 >r:hrStats | 직위체계 >e:rank | 운영 정책 >p:policy
-    근태관리:: 근태 관리 >r:attendMonth | 근태 기록 >e:attend | 정정 요청 >e:attfix | 연차 관리 >r:leaveBalance | 휴가 내역 >e:leave | 대체휴가 발생 >e:compday | 근무제 설정 >e:workgroup | 출퇴근 폰 >e:punchdev | 출퇴근 장소 >e:punchsite | 근태기기 연동 >e:attdevice
+    근태관리:: 근태 관리 >r:attendMonth | 근태 기록 >e:attend | 정정 요청 >e:attfix | 연차 관리 >r:leaveBalance | 휴가 내역 >e:leave | 공휴일·회사 휴일 >e:holiday | 대체휴가 발생 >e:compday | 근무제 설정 >e:workgroup | 출퇴근 폰 >e:punchdev | 출퇴근 장소 >e:punchsite | 근태기기 연동 >e:attdevice
     급여:: 급여대장 >r:payroll | 급여명세 >e:payslip | 일용·사업·기타소득 지급대장 >e:otherpay | 4대보험 고지 >e:inotice | 프로젝트별 인건비 >r:laborCost | 배부 검토 >e:alloc | 급여 프로필 >r:payProfile | 호봉표 >e:paystep | 급여항목 >e:payitem | 4대보험 요율 >e:rateset | 최저임금 >e:minwage
     신고·정산:: 4대보험 신고 >e:insreport | 4대보험 신고 자료 >r:insFile | 연말정산 >e:yearend | 퇴직급여충당 >r:retire | 퇴직연금 DC 원장 >e:dcledger | 퇴직정산 >e:severance`) },
   { key: 'ga', name: '총무', desc: '자산 · 계약 · 시설', group: 'ERP', color: '#76603f', icon: 'building', groups: g(`

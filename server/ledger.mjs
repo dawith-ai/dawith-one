@@ -15,8 +15,8 @@ export function checkLines(s, lines) {
   if (d !== c) fail(`차변 ${d.toLocaleString()}원과 대변 ${c.toLocaleString()}원이 다릅니다`);
   return L;
 }
-export function post(s, { date = today(), kind = '자동', note, source, srcId, lines, status = '확정' }) {
-  openPeriod(s, date);
+export function post(s, { date = today(), kind = '자동', note, source, srcId, lines, status = '확정', shut }) {
+  if (!shut) openPeriod(s, date); // the entry that closes a year may go into a month already closed
   return s.ins('journal', { no: s.seq('JV', date), date, kind, note, source, srcId, lines: checkLines(s, lines) }, status);
 }
 export function reverse(s, j, date = today()) {

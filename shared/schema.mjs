@@ -121,6 +121,7 @@ def('attfix', 'hr', '근태 정정 요청', 'date:대상일*~|employee:직원*@e
 def('leave', 'hr', '휴가', 'employee:직원*@employee|kind:종류*=연차,오전반차,오후반차,병가,경조,대체휴가,무급|from:시작일*~|to:종료일*~|days:일수*#|name:사유', { cal: 'from', gantt: ['from', 'to'], st: '신청,승인,반려,취소', flow: { 신청: [['승인', '승인'], ['반려', '반려'], ['취소', '취소']] }, own: 'employee' });
 def('workgroup', 'hr', '근무제', 'name:근무제*|kind:유형=고정,시차,선택,탄력,교대|in:출근^|out:퇴근^|rest:휴게(분)#|grace:지각 유예(분)#', master);
 def('punchsite', 'hr', '출퇴근 장소', 'name:장소 이름*|lat:위도*|lng:경도*|radius:반경(m)*#', { ...master, auto: 'siteCheck' });
+def('holiday', 'hr', '공휴일·회사 휴일', 'date:날짜*~|end:마지막 날(하루면 비우기)~|name:이름*|kind:구분=쉬는 날,정상 근무|note:메모', { cal: 'date', none: '법정 공휴일은 이미 들어 있습니다. 임시공휴일과 창립기념일처럼 더 쉬는 날이나, 공휴일인데 일하는 날만 넣으세요' });
 def('compday', 'hr', '대체휴가 발생', 'date:근무한 날*~|employee:직원*@employee|hours:근무 시간*#|days:받을 휴가(일)*#|name:사유*', { cal: 'date', st: '신청,승인,반려,취소', flow: { 신청: [['승인', '승인'], ['반려', '반려'], ['취소', '취소']] }, own: 'employee' });
 def('punchdev', 'hr', '출퇴근 폰', 'employee:직원*@employee|name:기기명*|model:기종|requested:신청일~', { st: '대기,승인,해지', flow: { 대기: [['승인', '승인']], 승인: [['해지', '해지']] }, own: 'employee' });
 def('attdevice', 'hr', '근태기기', 'name:기기명*|kind:방식=지문,카드,얼굴,QR,파일 업로드|place:설치 위치|serial:시리얼|lastSync:최근 수신', master);
@@ -216,6 +217,8 @@ for (const k of ['outreq', 'inreq']) E[k].flow.승인 = [['승인 취소', '승�
 export const SITED = new Set('journal,trade,stmt,receipt,payment,quote,order,preq,rfq,po,grn,pinv,preturn,customs,wo,subcon,qc,move,outreq,inreq,count,warehouse,employee,payslip,contract,otherpay,inotice,insreport,yearend,severance,dcledger,recruit,asset,prepaid,rasset,rcontract,rbill,rdeposit,bankacct,card,transfer,note,deposit,fixedcost,fxitem,budget,taxfile,cashrcpt,gacontract,property,vehicle,insurance,utility,facility'.split(',').filter(k => E[k]));
 for (const k of SITED) E[k].fields.push({ ...parseField('corp:사업자@corp'), site: true });
 
+// Long forms open with the fields most entries need; the rest wait under one heading. Required fields always show.
+export const BASIC = { partner: 'name bizno kind ceo tel email address terms', item: 'code name kind unit inPrice outPrice safety', employee: 'code name dept rank tel email joined kind baseSalary meal dependents', order: 'date partner due warehouse owner vat note', po: 'date partner due warehouse vat note', task: 'name assignee project due priority note', activity: 'date kind name partner owner nextDate note', move: 'date kind warehouse toWarehouse item qty price partner note', vehicle: 'name model own driver insurance inspect' };
 // Extra inputs asked for before a command runs.
 export const PARAMS = Object.fromEntries(Object.entries({
   woFinish: 'done:양품 수량*#|bad:불량 수량#|date:완료일~', stmtPost: 'account:상대 계정@account|partner:거래처@partner', journalReverse: 'date:역분개 일자*~', undo: 'date:취소 일자*~', orderInvoice: 'date:작성일자~', invoiceCancel: 'date:취소 일자~', orderReturn: 'date:반품일~', outreqShip: 'date:출고일~', inreqReceive: 'date:입고일~', woStart: 'date:착수일~', subconPost: 'date:정산일~', transferDone: 'date:이체일~', noteSettle: 'date:결제일~', fxPost: 'date:평가일~', rbillPaid: 'date:수납일~', rebateSettle: 'date:정산일~',

@@ -24,7 +24,7 @@ test('business sites split the books and add up to the whole', async () => {
 });
 test('comparative statements and department filter', async () => {
   const s = await start(true); try {
-    const c = s.client(); await c.ok('demo', {}); const t = (await c.ok('me')).today, y = t.slice(0, 4), q = `from=${y}-07-01&to=${y}-09-30`, a = await c.ok('r/is?' + q), prev = await c.ok(`r/is?from=${y}-04-01&to=${y}-06-30`), x = await c.ok(`r/is?${q}&cmp=${encodeURIComponent('직전 기간')}`), T = x.tables[0].rows;
+    const c = s.client(); await c.ok('demo', {}); const t = (await c.ok('me')).today, now = +t.slice(0, 4) * 4 + Math.ceil(+t.slice(5, 7) / 3) - 1, Q = n => { const y = Math.floor(n / 4), k = n % 4; return `from=${y}-${['01', '04', '07', '10'][k]}-01&to=${y}-${['03-31', '06-30', '09-30', '12-31'][k]}`; }, q = Q(now - 1), a = await c.ok('r/is?' + q), prev = await c.ok(`r/is?${Q(now - 2)}`), x = await c.ok(`r/is?${q}&cmp=${encodeURIComponent('직전 기간')}`), T = x.tables[0].rows;
     for (const r of a.tables[0].rows) assert.ok(T.some(z => z.name === r.name && (z.amt || 0) === (r.amt || 0))); for (const r of prev.tables[0].rows) assert.ok(T.some(z => z.name === r.name && (z.prev || 0) === (r.amt || 0)), r.name);
     const dept = (await c.ok('e/dept')).rows[0].id, f = await c.ok(`r/is?${q}&dept=${dept}`); assert.notDeepEqual(f.tables, a.tables); assert.deepEqual((await c.ok('r/is?' + q)).tables, a.tables);
   } finally { s.stop(); }
