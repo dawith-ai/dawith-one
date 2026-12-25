@@ -9,7 +9,7 @@
   ],
   "shortcuts": [
     { "name": "출퇴근 찍기", "short_name": "출퇴근", "url": "/portal/p:myattend", "icons": [{ "src": "/icons/192.png", "sizes": "192x192" }] },
-    { "name": "온톡 열기", "short_name": "온톡", "url": "/messenger", "icons": [{ "src": "/icons/192.png", "sizes": "192x192" }] },
+    { "name": "메신저 열기", "short_name": "메신저", "url": "/messenger", "icons": [{ "src": "/icons/192.png", "sizes": "192x192" }] },
     { "name": "영수증으로 지출결의", "short_name": "영수증", "url": "/approval/p:draft?form=지출결의서&photo=1", "icons": [{ "src": "/icons/192.png", "sizes": "192x192" }] },
     { "name": "내 급여명세서", "short_name": "급여", "url": "/portal/e:payslip?employee=me", "icons": [{ "src": "/icons/192.png", "sizes": "192x192" }] },
     { "name": "결재함", "short_name": "결재", "url": "/approval", "icons": [{ "src": "/icons/192.png", "sizes": "192x192" }] },

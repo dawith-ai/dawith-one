@@ -9,6 +9,11 @@ async function send(u, body) {
   const { address, family } = await dns.lookup(u.hostname.replace(/^\[|\]$/g, '')); if (PRIVATE(address)) return;
   await new Promise((ok, no) => https.request(u, { method: 'POST', timeout: 5000, lookup: (h, o, cb) => o.all ? cb(null, [{ address, family }]) : cb(null, address, family), headers: { 'content-type': 'application/json' } }, x => { x.resume(); ok(); }).on('timeout', function () { this.destroy(); }).on('error', no).end(body));
 }
+// The same rule for reading from an address that a person typed in. The caller follows redirects itself, so each step is checked.
+async function web(u, { method = 'GET', headers = {}, body } = {}) {
+  u = new URL(u); const { address, family } = await dns.lookup(u.hostname.replace(/^\[|\]$/g, '')); if (PRIVATE(address)) throw new Error('private address');
+  return new Promise((ok, no) => { const r = (u.protocol === 'https:' ? https : http).request(u, { method, timeout: 10000, lookup: (h, o, cb) => o.all ? cb(null, [{ address, family }]) : cb(null, address, family), headers: { 'user-agent': 'dawith-one', ...headers, ...(body ? { 'content-length': Buffer.byteLength(body) } : {}) } }, x => { const L = []; let n = 0; x.on('data', d => { n += d.length; if (n > 1e7) r.destroy(new Error('too large')); else L.push(d); }); x.on('end', () => ok(new Response([204, 205, 304].includes(x.statusCode) ? null : Buffer.concat(L), { status: x.statusCode, headers: Object.entries(x.headers).flatMap(([k, v]) => [v].flat().map(z => [k, z])) }))); x.on('error', no); }); r.setTimeout(10000, () => r.destroy(new Error('timeout'))); r.on('error', no); r.end(body); });
+}
 // Socket for the mail client, with the same address rule. MAIL_PRIVATE=1 allows a mail server inside the office network.
 export async function dial({ host, port, secure }) {
   const { address } = await dns.lookup(host); if (PRIVATE(address) && process.env.MAIL_PRIVATE !== '1') throw new Error('사내망 주소의 메일 서버에는 연결하지 않습니다');
@@ -22,4 +27,4 @@ function files(res, url) {
   const t = f.startsWith(base + path.sep) && fs.existsSync(f) && fs.statSync(f).isFile() ? f : path.extname(p) ? null : path.join(ROOT, 'public', isSite(p) ? 'site.html' : 'index.html'); if (!t) { res.writeHead(404); return res.end('없는 파일입니다'); }
   res.writeHead(200, { 'content-type': (TYPES[path.extname(t)] || 'application/octet-stream') + '; charset=utf-8', 'cache-control': 'no-cache' }); fs.createReadStream(t).pipe(res);
 }
-export const createApp = (db, { key, fetch, dial: d = dial }) => { const h = createHandler(db, { key, send, files, dial: d, fetch }); return Object.assign(http.createServer(h), { flush: h.flush }); };
+export const createApp = (db, { key, fetch, dial: d = dial }) => { const h = createHandler(db, { key, send, files, dial: d, fetch, web: fetch || web }); return Object.assign(http.createServer(h), { flush: h.flush }); };

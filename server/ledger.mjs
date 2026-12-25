@@ -50,8 +50,8 @@ export function addMove(s, o, counter) {
   const cur = stock(s)[o.item] || { qty: 0, value: 0, wh: {} }, sg = sign(o), q = Math.abs(qty), out = o.kind === '출고' || o.kind === '이동' || sg < 0;
   if (out && (cur.wh[o.warehouse] || 0) < q && !s.policy('logistics', 'negativeStock')) fail(`${item.name} 재고가 모자랍니다 (현재 ${cur.wh[o.warehouse] || 0}, 필요 ${q})`);
   const avg = cur.qty > 0 ? cur.value / cur.qty : item.inPrice || 0;
-  const cost = o.kind === '이동' ? 0 : sg > 0 ? won(o.cost ?? q * (o.price ?? (o.kind === '조정' ? avg : item.inPrice || 0))) : cur.qty === q ? cur.value : won(avg * q);
-  const m = s.ins('move', { ...o, no: s.seq('MV', o.date), qty, cost }, '정상');
+  const cost = o.kind === '이동' ? 0 : sg > 0 ? won(o.cost ?? q * (o.price ?? (o.kind === '조정' ? avg : item.inPrice || 0))) : cur.qty === q ? cur.value : o.back && o.cost !== undefined && cur.qty > q && cur.value >= o.cost ? won(o.cost) : won(avg * q);
+  const m = s.ins('move', { ...o, back: undefined, no: s.seq('MV', o.date), qty, cost }, '정상');
   if (counter && cost > 0) { const inv = { a: INV[item.kind] }, c = { a: counter }; post(s, { date: o.date, note: `${o.kind} ${item.name} ${q}${item.unit || ''}`, source: m.no, srcId: m.id, lines: sg > 0 ? [{ ...inv, debit: cost }, { ...c, credit: cost }] : [{ ...c, debit: cost }, { ...inv, credit: cost }] }); }
   return m;
 }

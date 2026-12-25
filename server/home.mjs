@@ -12,10 +12,11 @@ export const codeIn = (key, text) => { for (const m of String(text || '').matchA
 // ── front door ── runs outside the objects. main and home(code) answer fetch; main.where(hash) finds tokens made before a company moved.
 export async function route(request, { key, main, home }) {
   const p = new URL(request.url).pathname; if (/^\/api\/(login|setup|demo|register|forgot|recover|health)$/.test(p) || /^\/(\.well-known\/|oauth\/register$)/.test(p) || p.startsWith('/ops/') && p !== '/ops/api/use') return main.fetch(request);
+  if (p === '/api/sso/start') return main.fetch(request);
   let t; if (/^\/api\/(join|pairuse|reset|verify)$|^\/ops\/api\/use$|^\/oauth\/token$/.test(p) && request.method === 'POST') {
     if (Number(request.headers.get('content-length')) > 65536) return main.fetch(request); const text = await request.text(); request = new Request(request, { body: text });
     try { const j = p === '/oauth/token' ? Object.fromEntries(new URLSearchParams(text)) : JSON.parse(text); t = String(j.token || j.refresh_token || j.code || ''); } catch { t = ''; }
-  } else t = p.startsWith('/api/hook/') ? p.slice(10) : request.headers.get('authorization')?.match(/^Bearer (.+)$/)?.[1] || request.headers.get('cookie')?.match(/(?:^|; )sid=([\w-]+)/)?.[1];
+  } else t = p === '/api/sso/back' ? new URL(request.url).searchParams.get('state') : p.startsWith('/api/hook/') ? p.slice(10) : request.headers.get('authorization')?.match(/^Bearer (.+)$/)?.[1] || request.headers.get('cookie')?.match(/(?:^|; )sid=([\w-]+)/)?.[1];
   const code = t && (codeIn(key, t) || await main.where(sha(t))); return (code ? home(code) : main).fetch(request);
 }
 
@@ -48,10 +49,10 @@ const reply = async f => { try { return { ok: await f() }; } catch (e) { if (!(e
 const json = (s, x) => new Response(JSON.stringify(x), { status: s, headers: { ...HEADERS, 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' } });
 
 // The inside of one object, for both kinds. main() and home(code) are stubs of the other objects.
-export function createHome(db, { key, main, home, send, dial, fetch, opsKey, bucket, size, later = p => p }) {
+export function createHome(db, { key, main, home, send, dial, fetch, web, opsKey, bucket, size, later = p => p }) {
   db.exec(SCHEMA); migrate(db); db.exec('CREATE TABLE IF NOT EXISTS homes(code TEXT PRIMARY KEY, id TEXT, name TEXT, created TEXT, backup TEXT); CREATE TABLE IF NOT EXISTS homemail(email TEXT, code TEXT, PRIMARY KEY(email,code)); CREATE TABLE IF NOT EXISTS moved(hash TEXT PRIMARY KEY, code TEXT); CREATE TABLE IF NOT EXISTS archive(code TEXT, part INT, n INT, blob BLOB, PRIMARY KEY(code,part,n)); CREATE TABLE IF NOT EXISTS parts(part INT PRIMARY KEY, blob BLOB)');
   const all = (q, ...a) => db.prepare(q).all(...a), one = (q, ...a) => db.prepare(q).get(...a), run = (q, ...a) => db.prepare(q).run(...a);
-  let handler, ops, busy = false; const be = code => { if (code) { db.code = code; db.tag = tagOf(key, code); if (!getMeta(db, 'home')) setMeta(db, 'home', { code, live: false }); } else if (!one("SELECT 1 x FROM companies WHERE code='000000'")) seedDemo(db); handler = createHandler(db, { key, send, dial, fetch, taken: () => !!one('SELECT 1 x FROM homes'), files: res => { res.writeHead(404); res.end(); } }); ops = createOps(db, { key: opsKey, bucket, size, secure: true, remote: code ? undefined : remote, others: code ? undefined : () => { const r = one("SELECT min(coalesce(backup,'')) b, count(*) n FROM homes WHERE id IS NOT NULL"); return r.n ? r.b || '0' : ''; } }); };
+  let handler, ops, busy = false; const be = code => { if (code) { db.code = code; db.tag = tagOf(key, code); if (!getMeta(db, 'home')) setMeta(db, 'home', { code, live: false }); } else if (!one("SELECT 1 x FROM companies WHERE code='000000'")) seedDemo(db); handler = createHandler(db, { key, send, dial, fetch, web, taken: () => !!one('SELECT 1 x FROM homes'), ssoHomes: () => code ? [] : all("SELECT key FROM meta WHERE key LIKE 'sso:%'").map(r => r.key.slice(4)), files: res => { res.writeHead(404); res.end(); } }); ops = createOps(db, { key: opsKey, bucket, size, secure: true, remote: code ? undefined : remote, others: code ? undefined : () => { const r = one("SELECT min(coalesce(backup,'')) b, count(*) n FROM homes WHERE id IS NOT NULL"); return r.n ? r.b || '0' : ''; } }); };
   const self = () => getMeta(db, 'home'), local = request => bridge((q, r) => ops.handle(q, r) || handler(q, r), request);
   const setUp = code => { const h = self(); if (h && code && code !== h.code) throw new Error('wrong company object'); if (!handler) be(code || h?.code); };
 
@@ -59,7 +60,7 @@ export function createHome(db, { key, main, home, send, dial, fetch, opsKey, buc
   const live = () => { const h = self(); if (!h.live) setMeta(db, 'home', { ...h, live: true }); };
   // Tells the directory when the people or the name changed. A failure is repeated by the next change or the next alarm.
   async function sync() {
-    const c = one('SELECT id,name,created FROM companies'); if (!c || !self()?.live) return; const row = JSON.stringify({ code: db.code, ...c, backup: getMeta(db, 'backup')?.last, emails: all('SELECT email FROM users WHERE active=1 ORDER BY email').map(u => u.email) });
+    const c = one('SELECT id,name,created FROM companies'); if (!c || !self()?.live) return; const row = JSON.stringify({ code: db.code, ...c, backup: getMeta(db, 'backup')?.last, sso: handler.sso(c.id), emails: all('SELECT email FROM users WHERE active=1 ORDER BY email').map(u => u.email) });
     if (getMeta(db, 'synced') !== sha(row)) try { await main().learn(JSON.parse(row)); setMeta(db, 'synced', sha(row)); } catch (e) { logError(db, e, { job: 'directory', co: c.id }); }
   }
   const own = {
@@ -101,7 +102,7 @@ export function createHome(db, { key, main, home, send, dial, fetch, opsKey, buc
         db.tx(() => {
           run('DELETE FROM archive WHERE code=?', c.code); for (const [i, p] of [...now.parts, Buffer.from(JSON.stringify(now.extra))].entries()) for (let k = 0; k * CHUNK < p.length; k++) run('INSERT INTO archive VALUES(?,?,?,?)', c.code, i, k, p.subarray(k * CHUNK, (k + 1) * CHUNK));
           setMeta(db, 'archived:' + c.code, { at: Date.now(), id, parts: now.parts.length, files: now.files.map(f => f[0]) }); const hash = h => typeof h === 'string' && run('INSERT OR REPLACE INTO moved VALUES(?,?)', h, c.code);
-          for (const x of now.extra.sessions) hash(x.id); for (const x of now.extra.meta) hash(x.key.split(':').at(-1)); for (const r of all("SELECT data FROM records WHERE company=? AND type IN ('apikey','invite','pair','roomhook','aigrant')", id)) { const v = JSON.parse(r.data); for (const k of ['hash', 'code', 'access', 'refresh', 'was']) if (/^[0-9a-f]{64}$/.test(v[k])) hash(v[k]); }
+          for (const x of now.extra.sessions) hash(x.id); for (const x of now.extra.meta) hash(x.key.split(':').at(-1)); for (const r of all("SELECT data FROM records WHERE company=? AND type IN ('apikey','invite','pair','roomhook','aigrant','scim','ssostate','guest')", id)) { const v = JSON.parse(r.data); for (const k of ['hash', 'code', 'access', 'refresh', 'was']) if (/^[0-9a-f]{64}$/.test(v[k])) hash(v[k]); }
           const L = all('SELECT email FROM users WHERE company=? AND active=1', id).map(u => u.email), created = one('SELECT created FROM companies WHERE id=?', id).created; drop(db, id); learn({ code: c.code, id, name: c.name, created, emails: L });
         });
         handler.drop(id); await wake(); return { msg: `${c.name}을(를) 전용 DB로 옮겼습니다. 자료 ${s.count.records.toLocaleString('ko-KR')}건과 첨부 ${s.files.length.toLocaleString('ko-KR')}개가 원본과 같습니다` };
@@ -111,7 +112,7 @@ export function createHome(db, { key, main, home, send, dial, fetch, opsKey, buc
   }
   // The switch is already final when a moved company is told to start its own jobs, so a lost call is repeated by the alarm.
   async function wake() { for (const r of all("SELECT key,value FROM meta WHERE key LIKE 'archived:%'")) { const v = JSON.parse(r.value); if (!v.open) try { open(await home(r.key.slice(9)).open()); setMeta(db, r.key, { ...v, open: true }); } catch (e) { logError(db, e, { job: 'open', co: v.id }); } } }
-  function learn(r) { db.tx(() => { run('INSERT OR REPLACE INTO homes VALUES(?,?,?,?,?)', r.code, r.id, r.name, r.created, r.backup || null); run('DELETE FROM homemail WHERE code=?', r.code); for (const e of r.emails) run('INSERT OR REPLACE INTO homemail VALUES(?,?)', e, r.code); }); }
+  function learn(r) { db.tx(() => { run('INSERT OR REPLACE INTO homes VALUES(?,?,?,?,?)', r.code, r.id, r.name, r.created, r.backup || null); run('DELETE FROM homemail WHERE code=?', r.code); run('DELETE FROM meta WHERE key=?', 'sso:' + r.code); if (r.sso) setMeta(db, 'sso:' + r.code, 1); for (const e of r.emails) run('INSERT OR REPLACE INTO homemail VALUES(?,?)', e, r.code); }); }
   // The original of a moved company stays packed for two weeks, in case the move has to be undone.
   function forget(days = 14) { for (const r of all("SELECT key,value FROM meta WHERE key LIKE 'archived:%'")) { const v = JSON.parse(r.value); if (Date.now() - v.at < days * 864e5) continue; db.tx(() => { for (const f of v.files) if (!one('SELECT 1 x FROM files WHERE id=?', f)) run('DELETE FROM chunks WHERE file=?', f); run('DELETE FROM archive WHERE code=?', r.key.slice(9)); run('DELETE FROM meta WHERE key=?', r.key); }); } run("DELETE FROM homes WHERE id IS NULL AND created<?", new Date(Date.now() - 36e5).toISOString()); }
   // The operator page asks here about every company; what concerns a moved one is passed on.
@@ -130,13 +131,15 @@ export function createHome(db, { key, main, home, send, dial, fetch, opsKey, buc
     // code: which company this object is for; undefined for main.
     async fetch(request, code) {
       setUp(code); const p = new URL(request.url).pathname.match(/^\/api\/(login|register|forgot|recover)$/)?.[1];
-      if (!db.code) try { return p && request.method === 'POST' ? await desk(request, p) : await local(request); } catch (e) { if (!(e instanceof Fail)) logError(db, e, { method: request.method, url: request.url }); return json(e instanceof Fail ? e.code : 500, { error: e instanceof Fail ? e.message : '서버에서 처리하지 못했습니다' }); }
-      if (!one('SELECT 1 x FROM companies') && p !== 'register') return json(401, { error: '로그인이 필요합니다' }); live(); const r = await local(request); if (request.method !== 'GET') await sync(); return r;
+      if (!db.code) try { const u = new URL(request.url), L = u.pathname === '/api/sso/start' ? handler.ssoCodes() : [], k = u.searchParams.get('code') || (L.length === 1 ? L[0] : ''); if (k && one('SELECT 1 x FROM homes WHERE code=? AND id IS NOT NULL', k)) { u.searchParams.set('code', k); return await home(k).fetch(new Request(u, request)); } return p && request.method === 'POST' ? await desk(request, p) : await local(request); } catch (e) { if (!(e instanceof Fail)) logError(db, e, { method: request.method, url: request.url }); return json(e instanceof Fail ? e.code : 500, { error: e instanceof Fail ? e.message : '서버에서 처리하지 못했습니다' }); }
+      if (!one('SELECT 1 x FROM companies') && p !== 'register') return json(401, { error: '로그인이 필요합니다' }); live(); const r = await local(request); if (request.method !== 'GET' || request.url.includes('/api/sso/back')) await sync(); return r;
     },
     where(hash) { setUp(); return one('SELECT code FROM moved WHERE hash=?', String(hash))?.code || null; },
     learn, forget: d => { setUp(); forget(d); },
     // Calls between objects. An expected refusal travels as data, because an error loses its kind on the way.
     call: (code, name, ...a) => { setUp(code); return reply(() => own[name](...a)); }, knows(code, b) { setUp(code); return own.knows(b); },
+    // The next time something was asked to be sent, so the server can wake for it.
+    next() { if (!db.code) return 0; const now = new Date(Date.now() + 324e5).toISOString().slice(0, 16), at = one("SELECT min(CASE type WHEN 'mail' THEN json_extract(data,'$.sendAt') ELSE json_extract(data,'$.at') END) t FROM records WHERE type IN ('mail','chatlater') AND status='예약' AND CASE type WHEN 'mail' THEN json_extract(data,'$.sendAt') ELSE json_extract(data,'$.at') END>?", now)?.t; return at ? Date.parse(at + ':00+09:00') + 500 : 0; },
     async step() { setUp(); if (self() && !self().live) return false; tick(db); await handler.flush(); if (!db.code) { forget(); await wake(); } const more = busy || await ops.step(); if (db.code) await sync(); return more; },
   };
 }

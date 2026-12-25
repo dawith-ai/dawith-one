@@ -12,6 +12,8 @@ function wrap(storage) {
 // Workers cannot reach private networks, so refusing redirects and literal addresses is enough here.
 const send = async (u, body) => { if (/^[\d.]+$|^\[|(^|\.)(localhost|internal|local)$/.test(u.hostname)) return; await fetch(u, { method: 'POST', body, redirect: 'manual', headers: { 'content-type': 'application/json' }, signal: AbortSignal.timeout(5000) }); };
 
+const web = (u, o) => { if (/^[\d.]+$|^\[|(^|\.)(localhost|internal|local)$/.test(new URL(u).hostname)) throw new Error('private address'); return fetch(u, { redirect: 'manual', ...o, headers: { 'user-agent': 'dawith-one', ...o?.headers } }); };
+
 async function dial({ host, port, secure }) {
   let s = connect({ hostname: host, port }, { secureTransport: secure ? 'on' : 'starttls', allowHalfOpen: false }), r, w; const open = () => { r = s.readable.getReader(); w = s.writable.getWriter(); }; await s.opened; open();
   return { read: async () => { const x = await r.read(); return x.done ? null : x.value; }, write: d => w.write(new TextEncoder().encode(d)), close: () => { s.close().catch(() => {}); }, startTls() { r.releaseLock(); w.releaseLock(); s = s.startTls(); open(); return s.opened; } };
@@ -39,17 +41,19 @@ export class Erp extends DurableObject {
     super(ctx, env);
     ctx.blockConcurrencyWhile(async () => {
       const key = !env.VAULT_KEY && ctx.id.equals(env.ERP.idFromName('main')) ? hex(await ownKey(ctx.storage)) : await keyOf(env);
-      this.home = createHome(wrap(ctx.storage), { key, main: () => stub(env, 'main'), home: code => toHome(env, code), send, dial, opsKey: env.OPS_KEY, bucket: env.BACKUP, size: () => ctx.storage.sql.databaseSize, later: p => ctx.waitUntil(p) });
+      this.home = createHome(wrap(ctx.storage), { key, main: () => stub(env, 'main'), home: code => toHome(env, code), send, dial, web, opsKey: env.OPS_KEY, bucket: env.BACKUP, size: () => ctx.storage.sql.databaseSize, later: p => ctx.waitUntil(p) });
       if (await ctx.storage.getAlarm() === null) await ctx.storage.setAlarm(Date.now() + 6e5);
     });
   }
-  fetch(request) { return this.home.fetch(request, request.headers.get('x-home') || undefined); }
+  async fetch(request) {
+    const r = await this.home.fetch(request, request.headers.get('x-home') || undefined); if (request.method === 'POST') { const at = this.home.next(), set = at && await this.ctx.storage.getAlarm(); if (at && (!set || at < set)) await this.ctx.storage.setAlarm(at); } return r;
+  }
   key() { return this.ctx.storage.get('vault'); }
   where(hash) { return this.home.where(hash); }
   learn(row) { this.home.learn(row); }
   knows(code, b) { return this.home.knows(code, b); }
   call(code, name, ...a) { return this.home.call(code, name, ...a); }
-  async alarm() { let more = false; try { more = await this.home.step(); } finally { await this.ctx.storage.setAlarm(Date.now() + (more ? 2000 : 6e5)); } }
+  async alarm() { let more = false; try { more = await this.home.step(); } finally { const at = Date.now() + (more ? 2000 : 6e5); await this.ctx.storage.setAlarm(Math.min(at, this.home.next() || at)); } }
 }
 export default {
   async fetch(request, env) {

@@ -1,4 +1,4 @@
-import { rich } from '/shared/rich.mjs'; import { hit } from '/shared/cho.mjs'; import { writeXlsx, readXlsx } from '/shared/xlsx.mjs';
+import { rich } from '/shared/rich.mjs'; import { hit } from '/shared/cho.mjs'; import { writeXlsx, writeBook, readXlsx } from '/shared/xlsx.mjs';
 export const $ = (q, r = document) => r.querySelector(q), $$ = (q, r = document) => [...r.querySelectorAll(q)];
 export const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 export const S = { me: null, refs: {}, policy: {}, site: '' };
@@ -55,6 +55,17 @@ export function modal(title, html, { wide, onMount } = {}) {
   const d = document.createElement('dialog'); d.className = 'modal' + (wide ? ' wide' : ''); d.innerHTML = `<header><h2>${esc(title)}</h2><button type="button" class="ib" data-x aria-label="닫기">${icon('x')}</button></header><div class="mb">${html}</div>`;
   document.body.append(d); d.addEventListener('close', () => d.remove()); $('[data-x]', d).onclick = () => d.close(); d.showModal(); onMount?.(d); return d;
 }
+// Numbered steps for connecting an outside service. Links are ours, never typed by a person.
+export const out = (u, t) => `<a href="${u}" target="_blank" rel="noopener noreferrer">${t}</a>`;
+export const steps = L => `<ol class="hw">${L.map(x => `<li>${x}</li>`).join('')}</ol>`;
+export const pick = (label, L, v) => `<div class="f pk"><label for="pk">${label}</label><select id="pk">${L.map(([k, n]) => `<option value="${k}" ${k === v ? 'selected' : ''}>${n}</option>`).join('')}</select></div>`;
+// Mail services whose servers are known, so nobody has to look an address up.
+export const MAILS = { gmail: ['Gmail · Google Workspace', 'gmail.com', 'imap.gmail.com', 'smtp.gmail.com', ['Google 계정에서 2단계 인증을 켭니다.', `${out('https://myaccount.google.com/apppasswords', '앱 비밀번호 화면')}에서 비밀번호를 하나 만듭니다.`, '나온 16자리를 아래 비밀번호 칸에 붙여 넣습니다. 평소 쓰는 비밀번호는 되지 않습니다.']], naver: ['네이버 메일', 'naver.com', 'imap.naver.com', 'smtp.naver.com', [`${out('https://mail.naver.com', '네이버 메일')}의 환경설정에서 IMAP/SMTP 사용을 켭니다.`, '2단계 인증을 쓰면 네이버 보안설정에서 애플리케이션 비밀번호를 만들어 아래에 넣습니다.']], daum: ['다음 메일', 'daum.net hanmail.net', 'imap.daum.net', 'smtp.daum.net', [`${out('https://mail.daum.net', '다음 메일')}의 환경설정에서 IMAP/SMTP 사용을 켭니다.`, '카카오계정 보안설정에서 앱 비밀번호를 만들어 아래에 넣습니다.']], etc: ['회사 메일 서버', '', '', '', ['메일을 관리하는 사람에게 서버 주소를 물어 적습니다.', 'Microsoft 365는 비밀번호로 접속하는 방식을 막아 두어 연결되지 않습니다.']] };
+// Fills the server address from the chosen service and shows what to do there. n: 2 for receiving, 3 for sending.
+export function mailPick(d, n, id) {
+  const h = $('[name=host]', d), at = String(id || '').split('@')[1] || '', k = Object.keys(MAILS).find(k => h.value ? MAILS[k][n] === h.value : at && MAILS[k][1].split(' ').includes(at)) || 'etc', f = $('form', d), row = h.closest('.f');
+  f.insertAdjacentHTML('afterbegin', pick('메일 서비스', Object.entries(MAILS).map(([k, x]) => [k, x[0]]), k) + '<div data-how></div>'); const s = $('#pk', d), draw = first => { const x = MAILS[s.value]; if (x[n]) h.value = x[n]; else if (!first) h.value = ''; row.hidden = !!x[n]; $('[data-how]', d).innerHTML = steps(x[4]); }; s.onchange = () => draw(); draw(true);
+}
 export const ask = (msg, ok = '확인') => new Promise(res => { const d = modal('확인', `<p>${esc(msg)}</p><div class="fa"><button class="b" data-n>취소</button><button class="b p" data-y>${esc(ok)}</button></div>`); let v = false; $('[data-y]', d).onclick = () => { v = true; d.close(); }; $('[data-n]', d).onclick = () => d.close(); d.addEventListener('close', () => res(v)); });
 
 // ── form controls ──
@@ -106,6 +117,7 @@ export const read = (root, L) => Object.fromEntries(L.map(f => { const x = $(`[n
 
 export function sheet(cols, rows, name) { const b = new Blob([writeXlsx([cols.map(c => c[1]), ...rows.map(r => cols.map(c => r[c[0]] ?? ''))], name)], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = `${name}_${S.me.today}.xlsx`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); }
 // Excel or CSV file → rows as tab separated text, the same form as a paste from Excel.
+export function book(name, tables) { const b = new Blob([writeBook(tables.map(t => ({ name: t.title || name, rows: [t.cols.map(c => c[1]), ...t.rows.map(r => t.cols.map(c => typeof r[c[0]] === 'string' ? r[c[0]].replace(/^　/, '  ') : r[c[0]] ?? ''))] })))], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = name + '.xlsx'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); }
 export async function sheetText(file) {
   const b = new Uint8Array(await file.arrayBuffer()); if (b[0] === 0xd0 && b[1] === 0xcf) throw new Error('옛 엑셀(.xls)이나 암호가 걸린 파일입니다. .xlsx로 다시 저장해 올리세요');
   if (b[0] === 0x50 && b[1] === 0x4b) return (await readXlsx(b)).map(r => r.map(v => /["\t\n]/.test(v) ? `"${v.replaceAll('"', '""')}"` : v).join('\t')).join('\n');

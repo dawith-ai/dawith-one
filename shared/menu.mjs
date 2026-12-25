@@ -2,15 +2,15 @@
 const g = s => s.trim().split('\n').map(l => { const [name, rest] = l.trim().split(/:: /); return { name, items: rest.split(' | ').map(x => { const i = x.lastIndexOf('>'); return [x.slice(0, i).trim(), x.slice(i + 1).trim()]; }) }; });
 export const MODULES = [
   { key: 'dashboard', name: '경영전략', desc: '경영 현황 · 전략지표', group: 'ERP', color: '#0b7fab', icon: 'gauge', groups: g(`
-    경영전략:: 경영 현황 >r:ceo | AI 성적표 >r:aiscore | 운영 정책 >p:policy`) },
+    경영전략:: 경영 현황 >r:ceo | 전략 지도 >p:strategy | AI 성적표 >r:aiscore | 운영 정책 >p:policy`) },
   { key: 'accounting', name: '회계·세무', desc: '전표 · 장부 · 신고', group: 'ERP', color: '#08704a', icon: 'calc', groups: g(`
     현황:: 현황 >r:accHome
-    기초정보:: 거래처 >e:partner | 금융계좌 >e:bankacct | 카드 >e:card | 사업부·부서·프로젝트 >e:dimension | 법인구조 >e:corp | 계정과목 >e:account | 기초잔액 개시 >p:opening | 자동분개 >e:rule | 반복전표 >e:recurring | 환율 >e:fxrate | 전표 템플릿 >e:journaltpl | 회계설정 >p:accconfig | 운영 정책 >p:policy | 공동인증서 >p:cert | 회계 활동로그 >r:audit?module=accounting
+    기초정보:: 거래처 >e:partner | 금융계좌 >e:bankacct | 카드 >e:card | 사업부·부서·프로젝트 >e:dimension | 법인구조 >e:corp | 계정과목 >e:account | 기초잔액 개시 >p:opening | 자동분개 >e:rule | 반복전표 >e:recurring | 환율 >e:fxrate | 전표 템플릿 >e:journaltpl | 회계설정 >p:accconfig | 운영 정책 >p:policy | 은행·카드·홈택스 연결 >p:cert?m=link | 공동인증서 >p:cert | 회계 활동로그 >r:audit?module=accounting
     자료수집:: 명세 조회 >e:stmt | 명세 업로드 >p:import?type=stmt | 파일로 가져오기 >p:import | 다른 프로그램에서 옮겨 오기 >p:import?mode=migrate | 수집분 대사 >r:stmtRecon | 자동전기 현황 >r:autoPost | 자동 확정 규칙 >e:rule?auto=1 | 수집 현황 >r:collect | 연동 설정 >p:connections | 외부장부 대사 >r:extRecon | 외부장부 잔액 입력 >e:extledger
     전표:: 전표입력 >p:journal | 매입매출전표 >e:trade | 전표조회 >e:journal | 미결전표함 >e:journal?status=임시 | 결의서 검토 >e:journal?status=임시&source=결의서
     장부:: 계정별원장 >r:ledger | 거래처원장 >r:partnerLedger | 계정별 거래처별 원장 >r:accPartner | 총계정원장 >r:general | 일계표/월계표 >r:daybook | 현금출납장 >r:ledger?account=101 | 분개장 >r:journalBook | 매입매출장 >r:tradeBook | 채권채무 연령분석 >r:aging | 채권 소멸시효 >r:arLimit | 잔액확인서 >r:confirm
     결산:: 합계잔액시산표 >r:trial | 장부 점검 >r:bookCheck | 고정자산 >e:asset | 기간비용 안분 >e:prepaid | 퇴직급여충당 확정 >r:retire | 기말 외화 평가 >e:fxitem | 기말 재고 >r:stockValue | 인건비 부채 대사 >r:laborRecon | 결산자료입력 >p:closing | 마감 >p:close
-    재무제표:: 재무상태표 >r:bs | 손익계산서 >r:is | 현금흐름표 >r:cf | 이익잉여금처분계산서 >r:retained | 주석 >e:fsnote | 제조원가명세서 >r:cogm | 연결재무제표 >r:consol | 내부거래 제거 >e:elim
+    재무제표:: 재무상태표 >r:bs | 손익계산서 >r:is | 현금흐름표 >r:cf | 자본변동표 >r:equity | 이익잉여금처분계산서 >r:retained | 주석 >e:fsnote | 감사 자료 묶음 >r:auditPack | 제조원가명세서 >r:cogm | 연결재무제표 >r:consol | 내부거래 제거 >e:elim
     예산·분석:: 예산관리 >e:budget | 예산 대비 실적 >r:budgetVs | 공헌이익 분석 >r:contribution | 부문별 손익 >r:segment
     자금:: 자금현황 >r:treasury | 자금일보 >r:cashDaily | 자금수지 예측 >r:cashForecast | 고정비 >e:fixedcost | 이체 실행 >e:transfer | 은행 일괄이체 자료 >r:bankFile | 어음관리 >e:note | 예적금 >e:deposit
     세무:: 세무 캘린더 >r:taxCal | 신고내역 >e:taxfile | 세금계산서 >e:trade?eTax=전자 | 현금영수증 >e:cashrcpt | 부가세 신고서 >r:vat | 세금계산서 합계표 >r:vatSum | 카드수령명세 >r:vatCard | 원천세 >r:wht | 지급명세서 >r:payReport | 법인·소득세 자료 >r:citax | 세무사 검토 >r:taxReview | 사무소 자료 요청 >e:taxreq | 수임처 현황 >e:client | 수임처 기장료 >r:clientFee`) },
@@ -18,7 +18,7 @@ export const MODULES = [
     현황:: 현황 >r:salesHome
     기초정보:: 거래처 >e:partner | 영업 정보·원장 >r:partner360 | 단가정책 >e:price?side=판매 | 납품처 >e:shipto | 사업부·부서·프로젝트 >e:dimension | 운영 정책 >p:policy
     영업관리:: 잠재고객 >e:lead | 영업활동 >e:opp | 활동 기록 >e:activity | 견적 >e:quote | 수주 >e:order | 수금 >e:receipt | 사이트 매출 >e:sitesale | 판매계획 >e:salesplan | 판매 장려금 >e:rebate
-    보고서:: 활동 분석 >r:actReport | 수주·출하 >r:orderReport | 매출 >r:salesReport | 채권 >r:aging?side=채권 | 담당자 성과판 >r:salesPerf | 계획 대비 실적 >r:planActual`) },
+    보고서:: 영업 코치 >r:salesCoach | 활동 분석 >r:actReport | 수주·출하 >r:orderReport | 매출 >r:salesReport | 채권 >r:aging?side=채권 | 담당자 성과판 >r:salesPerf | 계획 대비 실적 >r:planActual`) },
   { key: 'purchase', name: '구매', desc: '요청 · 발주 · 매칭', group: 'ERP', color: '#7a4fc4', icon: 'cart', groups: g(`
     현황:: 현황 >r:purchaseHome
     기초정보:: 거래처 >e:partner | 공급사 360 >r:supplier360 | 단가 분석 >r:priceTrend | 사업부·부서·프로젝트 >e:dimension | 운영 정책 >p:policy
@@ -57,8 +57,8 @@ export const MODULES = [
     시설·운영:: 공과금 >e:utility | 공과금 장부 >r:utilBook | 점검·유지보수 >e:facility | 통신회선 >e:telecom | 출입·방문 >e:visit | 택배·우편 >e:parcel | 경조사비 >e:welfare
     지배구조:: 주주명부 >r:shareholders | 주식 등록 >e:shareholder | 주총·이사회 >e:meeting
     운영 정책:: 운영 정책 >p:policy`) },
-  { key: 'messenger', name: '온톡', desc: '채널 · DM · 봇', group: '그룹웨어', color: '#0a43c2', icon: 'chat', groups: g(`
-    온톡:: 대화 >p:messenger | 운영 정책 >p:policy`) },
+  { key: 'messenger', name: '메신저', desc: '채널 · DM · 봇', group: '그룹웨어', color: '#0a43c2', icon: 'chat', groups: g(`
+    메신저:: 대화 >p:messenger | 운영 정책 >p:policy`) },
   { key: 'mail', name: '메일', desc: '사내 메일 · 발송', group: '그룹웨어', color: '#925f08', icon: 'mail', groups: g(`
     메일:: 메일함 >p:mail`) },
   { key: 'approval', name: '전자결재', desc: '기안 · 결재', group: '그룹웨어', color: '#c8281e', icon: 'check', groups: g(`
@@ -68,7 +68,7 @@ export const MODULES = [
     홈:: 할 일 >r:workHome | 전사 현황 >r:workOverview
     업무:: 내 업무 >e:task?assignee=me | 내가 맡긴 업무 >e:task?reporter=me | 부서 보드 >e:task?view=board | 전체 업무 >e:task | 업무 보고 >e:report
     프로젝트:: 프로젝트 목록 >e:project | 타임라인 >e:project?view=gantt | 워크로드 >r:workload
-    목표:: 회사 목표 >e:goal | 목표 트리 >e:goal?view=tree | 부서 루틴 >e:routine
+    목표:: 회사 목표 >e:goal | 목표 트리 >e:goal?view=tree | 전략 지도 >p:strategy | 부서 루틴 >e:routine
     성과:: 핵심지표(KPI) >e:kpi | 성적표 >r:scorecard
     자동화:: 템플릿 >e:tasktpl | 규칙 >e:taskrule | 반복 >e:repeat
     설정:: 운영 정책 >p:policy | 평가 기준 >p:policy?m=score | 태그·필드 >e:tag`) },
@@ -81,7 +81,7 @@ export const MODULES = [
     조직·앱:: 조직도 >p:org | 비상연락망 >r:emergency | 앱 다운로드 >p:apps | 외부 연동 >e:integration`) },
   { key: 'system', name: '시스템', desc: '회원 · 권한 · 감사', group: '관리', color: '#4b5768', icon: 'shield', groups: g(`
     회사:: 회사정보 >p:company | 시스템 정책 >p:policy
-    사람·권한:: 권한관리 >p:perm | 권한 승인 대기 >p:permreq | 로그인 기기 >e:device | 외부 계정 >e:extuser | 로그인 방식 >p:policy?m=login | 접속 제한 >p:policy?m=network
+    사람·권한:: 권한관리 >p:perm | 권한 승인 대기 >p:permreq | 로그인 기기 >e:device | 외부 계정 >e:extuser | 로그인 방식 >p:policy?m=login | 회사 계정 로그인 >p:ssocfg | 접속 제한 >p:policy?m=network
     기능·연동:: AI 연결 >p:aiconfig | API 키 >p:apikeys | 메일 발송 서버 >p:mailcfg | 외부 연동 >e:integration | 검색 색인 >r:searchIndex | 백업 >p:backup
     감사·비용:: 활동로그 >r:audit | 사용 현황 >r:usage | 내부통제 >e:control | 법적 보존 >e:hold | 지원 접속 >e:support
     고객·구독:: 구독 >e:subscription | 세무사 연결 >e:agent?kind=세무사 | 세무사무소 >e:agent?kind=세무사무소 | BPO 연결 >e:agent?kind=BPO | BPO 고객사 현황 >e:client`) },

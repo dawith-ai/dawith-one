@@ -22,12 +22,12 @@ export function severance({ joined, leaveDate, wage3, bonus = 0, annual = 0, ord
   return { days, avg: Math.round(avg), amount, tax: cut(bracket(conv - cd) * n / 12 * (base ? 1 - Math.min(1, deferred / base) : 1)) };
 }
 // Statutory annual leave (Labor Standards Act art. 60).
-export function annualLeave(joined, on, basis = '입사일') {
+export function annualLeave(joined, on, basis = '입사일', start = 1) {
   const [jy, jm, jd] = joined.split('-').map(Number), [y, m, d] = on.split('-').map(Number);
   if (on < joined) return { days: 0, from: joined };
   const full = y - jy - (m < jm || (m === jm && d < jd) ? 1 : 0);
   if (full < 1) return { days: Math.min(11, (y - jy) * 12 + m - jm - (d < jd ? 1 : 0)), from: joined, years: 0 };
-  if (basis === '회계연도') { if (y - jy === 1) { const worked = Math.round((Date.UTC(jy, 11, 31) - Date.parse(joined)) / 864e5) + 1; return { days: Math.ceil(15 * worked / 365 * 2) / 2, from: `${y}-01-01`, years: full }; } return { days: Math.min(25, 15 + Math.floor((y - jy - 1) / 2)), from: `${y}-01-01`, years: full }; }
+  if (basis === '회계연도') { const Y = m < start ? y - 1 : y, J = jm < start ? jy - 1 : jy, from = `${Y}-${String(start).padStart(2, '0')}-01`; if (Y - J <= 1) { const worked = Math.round((Date.UTC(J + 1, start - 1, 1) - Date.parse(joined)) / 864e5); return { days: Y === J ? 11 : Math.ceil(15 * worked / 365 * 2) / 2, from: Y === J ? joined : from, years: full }; } return { days: Math.min(25, 15 + Math.floor((Y - J - 1) / 2)), from, years: full }; }
   return { days: Math.min(25, 15 + Math.floor((full - 1) / 2)), from: `${jy + full}-${String(jm).padStart(2, '0')}-${String(jd).padStart(2, '0')}`, years: full };
 }
 export const weeklyHoliday = (hours, wage) => hours < 15 ? 0 : Math.round(Math.min(hours, 40) / 40 * 8 * wage);
