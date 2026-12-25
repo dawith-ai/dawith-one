@@ -1,15 +1,15 @@
 // Values worked out for lists: what a record's own fields do not say (balances, progress, days left).
 // COLUMNS[type] = ['key:label:format|…', store => record => values]
 import { today, addDays, addMonths, dayDiff } from './db.mjs';
-import { stock, partnerBal, lineTotal, won, balances, acc } from './ledger.mjs';
-import { orderRemain, poRemain, monthEnd, termDays, worked } from './domain.mjs';
+import { stock, partnerBal, lineTotal, netPrice, won, balances, acc } from './ledger.mjs';
+import { dueToday } from './jobs.mjs'; import { rebateOf, orderRemain, poRemain, monthEnd, termDays, worked } from './domain.mjs';
 
 const sum = (a, f = x => x) => a.reduce((x, y) => x + (Number(f(y)) || 0), 0), pct = (a, b) => b ? Math.round(a / b * 1000) / 10 : 0;
 const group = (a, f) => a.reduce((m, x) => { (m[f(x)] ??= []).push(x); return m; }, {});
 const till = d => d ? dayDiff(today(), d) : undefined, late = (d, open) => open && d && d < today() ? dayDiff(d, today()) : undefined, day = r => new Date(Date.parse(r._at) + 9 * 36e5).toISOString().slice(0, 10);
 const dday = (key, open = () => true) => ['dday:남은 날:num', () => r => ({ dday: open(r) ? till(r[key]) : undefined })], total = ['total:합계(세액 포함):won', () => r => ({ total: lineTotal(r).total })];
 const people = s => { const u = Object.fromEntries(s.db.prepare('SELECT id,name FROM users WHERE company=?').all(s.co).map(x => [x.id, x.name])); return id => u[id] || (id === 'system' ? '자동' : ''); };
-const request = ['total:합계(세액 포함):won|by:요청자|okBy:승인자|slips:전표 수:num|left:남은 수량:num|late:지연일:num', s => { const who = people(s), M = group(s.all('move', m => m.status === '정상'), m => m.ref || ''); return r => { const done = /완료/.test(r.status); return { total: lineTotal(r).total, by: who(r._by), okBy: r.okBy, slips: M[r.no]?.length || 0, left: done || r.status === '반려' ? 0 : sum(r.lines, l => l.qty), late: late(r.due, !done && r.status !== '반려') }; }; }];
+const request = ['total:합계(세액 포함):won|by:요청자|okBy:승인자|slips:전표 수:num|left:남은 수량:num|late:지연일:num', s => { const who = people(s), M = group(s.all('move', m => m.status === '정상'), m => m.ref || ''); return r => { const done = /완료/.test(r.status); return { total: lineTotal(r).total, by: who(r._by), okBy: r.okBy, slips: M[r.no]?.length || 0, left: done || ['반려', '취소'].includes(r.status) ? 0 : sum(orderRemain(r), l => l.left), late: late(r.due, !done && !['반려', '취소'].includes(r.status)) }; }; }];
 const unapplied = ['left:안 붙인 금액:won', () => r => ({ left: r.amount - (r.applied || 0) })];
 
 export const COLUMNS = {
@@ -20,9 +20,10 @@ export const COLUMNS = {
   opp: ['weighted:가중 금액:won|stay:단계 체류(일):num|idle:무접촉(일):num', () => r => { const on = !['계약', '사후관리', '실패'].includes(r.status); return { weighted: on ? won((r.amount || 0) * (r.prob || 0) / 100) : undefined, stay: dayDiff(r.stageAt || day(r), today()), idle: on && r.last ? dayDiff(r.last, today()) : undefined }; }],
   activity: ['late:후속 지연(일):num', () => r => ({ late: late(r.nextDate, r.status === '예정' || r.next && r.status !== '완료') })],
   quote: ['total:합계(세액 포함):won|dday:유효기간 남은 날:num', () => r => ({ total: lineTotal(r).total, dday: ['작성중', '발송'].includes(r.status) ? till(r.valid) : undefined })],
-  order: ['total:합계(세액 포함):won|rate:출고율:pct|left:미출고 금액:won|late:지연일:num', () => r => { const all = sum(r.lines, l => l.qty), L = ['확정', '부분출고'].includes(r.status) ? orderRemain(r) : [], left = sum(L, l => l.left); return { total: lineTotal(r).total, rate: r.status === '취소' ? undefined : pct(all - left, all), left: won(sum(L, l => l.left * (l.price || 0))), late: late(r.due, left > 0) }; }],
+  order: ['total:합계(세액 포함):won|rate:출고율:pct|left:미출고 금액:won|late:지연일:num', () => r => { const all = sum(r.lines, l => l.qty), L = ['확정', '부분출고'].includes(r.status) ? orderRemain(r) : [], left = sum(L, l => l.left); return { total: lineTotal(r).total, rate: r.status === '취소' ? undefined : pct(all - left, all), left: won(sum(L, l => l.left * netPrice(r, l))), late: late(r.due, left > 0) }; }],
   receipt: unapplied, payment: unapplied,
-  rebate: ['sales:기간 매출:won|gap:기준까지 남은 금액:won|due:예상 장려금:won', s => { const T = Map.groupBy(s.all('trade', t => t.status === '전기됨' && t.side === '매출'), t => t.partner); return r => { const sales = sum((T.get(r.partner) || []).filter(t => t.date >= r.from && t.date <= r.to), t => t.supply); return { sales, gap: Math.max(0, r.threshold - sales), due: r.settled ?? (sales >= r.threshold ? Math.floor(sales * r.rate / 100) : 0) }; }; }],
+  rebate: ['sales:기간 매출:won|gap:기준까지 남은 금액:won|due:예상 장려금:won', s => { const T = Map.groupBy(s.all('trade', t => t.status === '전기됨' && t.side === '매출'), t => t.partner); return r => { const sales = sum((T.get(r.partner) || []).filter(t => t.date >= r.from && t.date <= r.to), t => t.supply); return { sales, gap: Math.max(0, r.threshold - sales), due: r.settled ?? rebateOf(r, sales) }; }; }],
+  sitesale: ['net:수수료 뺀 금액:won|rate:수수료율:pct', () => r => ({ net: r.amount - (r.fee || 0), rate: pct(r.fee || 0, r.amount) })],
   preq: ['total:합계(세액 포함):won|po:발주번호|late:지연일:num', () => r => ({ total: lineTotal(r).total, po: r.po, late: late(r.need, r.status === '제출') })],
   rfq: ['total:회신 금액:won|best:최저가', s => { const g = group(s.all('rfq', r => r.price), r => r.item + '|' + r.date); return r => ({ total: r.price ? won(r.price * r.qty) : undefined, best: r.price && (g[r.item + '|' + r.date] || []).length > 1 && r.price === Math.min(...g[r.item + '|' + r.date].map(x => x.price)) ? '최저' : '' }); }],
   po: ['total:합계(세액 포함):won|rate:입고율:pct|left:미입고 수량:num|late:지연일:num', s => r => { const all = sum(r.lines, l => l.qty), left = ['발주확정', '부분입고'].includes(r.status) ? sum(poRemain(s, r), l => Math.max(0, l.left)) : 0; return { total: lineTotal(r).total, rate: ['작성중', '취소'].includes(r.status) ? undefined : pct(all - left, all), left, late: late(r.due, left > 0) }; }],
@@ -32,14 +33,14 @@ export const COLUMNS = {
   customs: ['sum:낼 금액:won', () => r => ({ sum: (r.duty || 0) + (r.vatAmt || 0) + (r.fee || 0) })],
   price: ['base:품목 기본 단가:won|gap:기본 단가와 차이:pct', s => { const I = Object.fromEntries(s.all('item').map(i => [i.id, i])); return r => { const b = (r.side === '판매' ? I[r.item]?.outPrice : I[r.item]?.inPrice) || 0; return { base: b, gap: b ? pct(r.price - b, b) : undefined }; }; }],
   bom: ['n:자재 수:num|mat:재료비(1개):won', s => { const I = Object.fromEntries(s.all('item').map(i => [i.id, i])); return r => ({ n: r.lines.length, mat: won(sum(r.lines, l => l.qty * (1 + (l.loss || 0) / 100) * (I[l.item]?.inPrice || 0)) / (r.base || 1)) }); }],
-  workcenter: ['week:주 능력(시간):num|n:진행 오더:num', s => { const g = group(s.all('wo', w => ['계획', '착수'].includes(w.status)), w => w.center || ''); return r => ({ week: (r.capacity || 0) * 5 || undefined, n: g[r.id]?.length || 0 }); }],
+  workcenter: ['week:주 능력(시간):num|n:진행 오더:num', s => { const g = group(s.all('wo', w => ['계획', '착수'].includes(w.status)), w => w.center || ''); return r => ({ week: won((r.capacity || 0) * (r.days ? r.days / 4.345 : 5)) || undefined, n: g[r.id]?.length || 0 }); }],
   equipment: ['next:다음 점검일|dday:점검까지:num', () => r => { const next = r.cycle ? addDays(r.lastCheck || r.installed || day(r), r.cycle) : undefined; return { next, dday: r.status === '폐기' ? undefined : till(next) }; }],
   mold: ['rate:수명 사용률:pct|toCheck:점검까지(타수):num', () => r => ({ rate: r.life ? pct(r.shots || 0, r.life) : undefined, toCheck: r.cycle ? (r.checked || 0) + r.cycle - (r.shots || 0) : undefined })],
   wo: ['rate:진행률:pct|left:잔량:num|late:지연일:num|cost:제조원가:won|sub:외주:num', s => { const L = group(s.all('worklog'), l => l.wo), C = group(s.all('subcon'), c => c.wo || ''); return r => { const good = r.status === '완료' ? r.done : sum(L[r.id] || [], l => l.good); return { rate: pct(good, r.qty), left: r.status === '완료' ? 0 : Math.max(0, r.qty - good), late: late(r.due, ['계획', '착수'].includes(r.status)), cost: (r.matCost || 0) + (r.convCost || 0) || undefined, sub: C[r.id]?.length }; }; }],
-  subcon: ['amt:외주비:won|payBy:지급 기한(60일)|late:지연일:num', () => r => ({ amt: won(r.qty * (r.price || 0)), payBy: r.status === '정산' ? undefined : addDays(r.due || r.date, 60), late: late(r.due, r.status === '의뢰') })],
+  subcon: ['amt:외주비:won|payBy:지급 기한(60일)|late:지연일:num', () => r => ({ amt: won((r.got ?? r.qty) * (r.price || 0)), payBy: r.status === '정산' ? undefined : addDays(r.due || r.date, 60), late: late(r.due, r.status === '의뢰') })],
   qc: ['good:합격수량:num|rate:불량률:pct|fit:항목 적합', () => r => ({ good: r.qty - (r.bad || 0), rate: pct(r.bad || 0, r.qty), fit: r.lines?.length ? `${r.lines.filter(l => l.ok !== '부적합').length}/${r.lines.length}` : '' })],
   car: ['late:지연일:num', () => r => ({ late: late(r.due, r.status !== '종결') })],
-  move: ['amt:금액:won|by:담당', s => { const who = people(s); return r => ({ amt: r.price ? won(Math.abs(r.qty) * r.price) : r.cost, by: who(r._by) }); }],
+  move: ['amt:금액:won|by:담당', s => { const who = people(s); return r => ({ amt: r.adj ?? (r.price ? won(Math.abs(r.qty) * r.price) : r.cost), by: who(r._by) }); }],
   outreq: request, inreq: request,
   count: ['n:센 품목:num|diff:차이 나는 품목:num|by:만든 사람', s => { const st = stock(s), who = people(s); return r => ({ n: r.lines?.length || 0, diff: r.diffs ?? r.lines?.filter(l => l.counted !== +(st[l.item]?.wh[r.warehouse] || 0).toFixed(3)).length ?? 0, by: who(r._by) }); }],
   rasset: ['book:장부가:won|rev:누적 렌탈료:won|now:지금 거래처|back:반납 예정', s => { const C = group(s.all('rcontract'), c => c.asset), B = Map.groupBy(s.all('rbill', b => b.status !== '취소'), b => b.contract), N = id => s.get(id)?.name; return r => { const L = C[r.id] || [], on = L.find(c => c.status === '렌탈중'), m = r.acquired ? Math.floor(dayDiff(r.acquired, today()) / 30.4) : 0; return { book: r.cost ? won(r.cost * (1 - Math.min(1, r.life ? m / r.life : 0))) : undefined, rev: sum(L.flatMap(c => B.get(c.id) || []), b => b.amount), now: on && N(on.partner), back: on?.end }; }; }],
@@ -61,8 +62,10 @@ export const COLUMNS = {
   asset: ['accum:상각 누계:won|book:장부가:won|rest:남은 개월:num', () => r => { const a = r.accum || 0, m = dayDiff(r.date, today()) / 30.4; return { accum: a, book: r.cost - a, rest: ['처분', '폐기'].includes(r.status) ? undefined : Math.max(0, Math.ceil(r.life - m)) }; }],
   employee: ['years:근속(년):num|dday:계약 만료까지:num', () => r => ({ years: r.joined ? +(dayDiff(r.joined, r.left || today()) / 365.25).toFixed(1) : undefined, dday: r.status === '퇴사' ? undefined : till(r.contractEnd) })],
   attend: ['hours:근무시간:num', s => { const E = new Map(s.all('employee').map(e => [e.id, e.group])); return r => r.in && r.out ? { hours: +(worked(r, s.get(E.get(r.employee), 'workgroup')) / 60).toFixed(1) } : {}; }],
-  severance: ['due:지급 기한|left:남은 날:num|warn:기한 상태', s => { const n = s.policy('hr', 'sevWarn'); return r => { const due = addDays(r.leaveDate, 14), d = dayDiff(today(), due); return { due, left: r.status === '계산' ? d : undefined, warn: r.status !== '계산' ? '' : d < 0 ? '기한 지남' : d <= n ? '임박' : '' }; }; }],
+  severance: ['due14:지급 기한|left:남은 날:num|warn:기한 상태', s => { const n = s.policy('hr', 'sevWarn'); return r => { const due = r.due || addDays(r.leaveDate, 14), d = dayDiff(today(), due); return { due14: due, left: r.status === '계산' ? d : undefined, warn: r.status !== '계산' ? '' : d < 0 ? '기한 지남' : d <= n ? '임박' : '' }; }; }],
   compday: ['end:사용 기한', s => { const n = s.policy('hr', 'compMonths'); return r => ({ end: r.status === '승인' && n ? addMonths(r.date, n) : undefined }); }],
+  leaveplan: ['late:회신 지연(일):num|n:쓸 날 수:num', () => r => ({ late: late(r.due, r.status === '회신 대기'), n: r.plan ? r.plan.split(',').length : undefined })],
+  jobpost: ['n:지원자 수:num|dday:마감까지:num', s => { const g = group(s.all('recruit'), x => x.post || ''); return r => ({ n: g[r.id]?.length || 0, dday: r.status === '모집중' ? till(r.end) : undefined }); }],
   training: dday('due', r => r.status === '미이수'),
   vehicle: ['ins:보험 만기까지:num|chk:검사까지:num|km:올해 운행(km):num|cost:올해 비용:won', s => { const g = group(s.all('drive', d => d.date.startsWith(today().slice(0, 4))), d => d.vehicle); return r => ({ ins: till(r.insurance), chk: till(r.inspect), km: sum(g[r.id] || [], d => d.km), cost: sum(g[r.id] || [], d => d.cost) }); }],
   property: dday('end'), gacontract: dday('end', r => r.status === '유효'), insurance: dday('end'), license: dday('end'), telecom: dday('end'), ip: ['dday:존속 만료까지:num|fee:연차료까지:num', () => r => ({ dday: r.status === '소멸' ? undefined : till(r.end), fee: till(r.feeDue) })],
@@ -74,6 +77,10 @@ export const COLUMNS = {
   goal: ['rate:달성률:pct|n:연결 업무:num', s => { const g = group(s.all('task'), t => t.goal || ''); return r => ({ rate: r.target ? pct(r.current || 0, r.target) : undefined, n: g[r.id]?.length || 0 }); }],
   kpi: ['rate:달성률:pct', () => r => ({ rate: pct(r.actual || 0, r.target) })],
   tasktpl: ['n:업무 수:num', () => r => ({ n: String(r.tasks || '').split('\n').filter(x => x.trim()).length })],
+  repeat: ['next:다음 발생일', () => r => { if (r.status !== '사용') return {}; for (let i = r.last === today() ? 1 : 0; i < 64; i++) if (dueToday(r.cycle, r.day, addDays(today(), i))) return { next: addDays(today(), i) }; return {}; }],
+  recurring: ['next:다음 전표일', () => r => { if (r.status !== '사용') return {}; const m = r.last === today().slice(0, 7) ? addMonths(today().slice(0, 8) + '01', 1).slice(0, 7) : today().slice(0, 7), d = `${m}-${String(Math.min(r.day, 28)).padStart(2, '0')}`; return { next: d < today() ? today() : d }; }],
+  appraisal: ['max:배점 합계:num', () => r => ({ max: sum(r.lines, l => l.points) })],
+  agent: ['dday:종료까지:num', () => r => ({ dday: r.status === '연결' ? till(r.end) : undefined })],
   taskrule: ['ran:실행 횟수:num|on:최근 실행', () => r => ({ ran: r.ran || 0, on: r.ranAt })],
   extdoc: ['late:지연일:num', () => r => ({ late: late(r.due, r.status !== '완료') })],
   contract: ['dday:종료까지:num', () => r => ({ dday: till(r.end) })],

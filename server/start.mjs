@@ -1,7 +1,8 @@
 // First days of a company: sign-in without a company code, recovery key, invitations with a role, phone hand-over, and the to-do list.
 import { randomBytes } from 'node:crypto'; import { Store, mint, sha, today, fail } from './db.mjs'; import { MODULES } from '../shared/menu.mjs'; import { ROLES, CORE } from '../shared/roles.mjs'; import { isMail } from './smtp.mjs';
 const BASE = ['work', 'approval', 'messenger', 'mail', 'portal'], A = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789', mobile = req => /Android|iPhone|iPad/.test(String(req.headers['user-agent'] || ''));
-export const permsOf = role => Object.fromEntries(MODULES.map(m => [m.key, Math.max(BASE.includes(m.key) ? 2 : 0, ROLES[role]?.[m.key] || 0)]));
+// The company's own job bundles work in invitations too.
+export const permsOf = (role, s) => { const p = ROLES[role] || s?.all('bundle', x => x.name === role)[0]?.perms; return Object.fromEntries(MODULES.map(m => [m.key, Math.max(BASE.includes(m.key) ? 2 : 0, p?.[m.key] || 0)])); };
 
 // Refuses short passwords, the ones everybody tries first, and the person's own address.
 const COMMON = new Set('password password1 password12 password123 passw0rd p@ssw0rd p@ssword qwerty12 qwerty123 qwertyui qwertyuiop asdfasdf asdfghjk asdf1234 qwer1234 zxcv1234 zxcvbnm1 1q2w3e4r 1q2w3e4r5t q1w2e3r4 1qaz2wsx abcd1234 abc12345 abcd12345 a1234567 a12345678 aa123456 admin123 admin1234 test1234 welcome1 iloveyou letmein1 12341234 12344321 11223344 12121212 11112222 123123123 00001111 88888888 tkfkdgo1 dkssud12 sarang12 korea123 dawith123 dawithone'.split(' '));
@@ -60,7 +61,7 @@ export function createStart(db, { limit, isAdmin, isDemo, session, device, compa
       'POST invites'(c, b) {
         isAdmin(c); const L = Array.isArray(b.people) ? b.people.filter(p => String(p.name || '').trim()) : [], s = c.s; if (!L.length || L.length > 50) fail('초대할 사람을 1명에서 50명까지 적으세요'); let code = Math.max(1000, ...s.all('employee').map(e => +e.code || 0)); const eyes = s.policy('system', 'fourEyes');
         return { rows: L.map(p => {
-          const name = String(p.name).trim().slice(0, 60), email = String(p.email || '').toLowerCase().trim(), role = Object.hasOwn(ROLES, p.role) ? p.role : '일반'; if (email && !/^\S+@\S+\.\S+$/.test(email)) fail(`${name}: 이메일을 확인하세요`); if (email && db.prepare('SELECT 1 FROM users WHERE company=? AND email=?').get(s.co, email)) fail(`${name}: 이미 가입한 이메일입니다`); if (p.dept) s.need(p.dept, 'dept');
+          const name = String(p.name).trim().slice(0, 60), email = String(p.email || '').toLowerCase().trim(), role = Object.hasOwn(ROLES, p.role) || s.all('bundle', x => x.name === p.role).length ? p.role : '일반'; if (email && !/^\S+@\S+\.\S+$/.test(email)) fail(`${name}: 이메일을 확인하세요`); if (email && db.prepare('SELECT 1 FROM users WHERE company=? AND email=?').get(s.co, email)) fail(`${name}: 이미 가입한 이메일입니다`); if (p.dept) s.need(p.dept, 'dept');
           // The same person invited twice keeps one employee record, and the older link stops working.
           let e = email && s.all('employee', x => x.email === email && x.status !== '퇴사')[0]; if (e) { if (db.prepare('SELECT 1 FROM users WHERE company=? AND emp=?').get(s.co, e.id)) fail(`${name}: 이미 계정이 있는 직원입니다`); for (const v of s.all('invite', v => v.emp === e.id && v.status === '대기')) s.del(v.id); } else e = s.ins('employee', { code: String(++code), name, email: email || undefined, dept: p.dept || undefined, joined: today(), kind: '정규직', dependents: 1, group: s.all('workgroup')[0]?.id }, '재직');
           const token = mint(db, 24); s.ins('invite', { hash: sha(token), emp: e.id, role: eyes ? '일반' : role, exp: Date.now() + 7 * 864e5 }, '대기'); c.log('system', '초대 링크 발급', name, eyes ? '일반' : role); return { name, role: eyes ? '일반' : role, token };

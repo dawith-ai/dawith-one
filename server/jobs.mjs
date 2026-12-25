@@ -1,6 +1,6 @@
-import { Store, today, addDays } from './db.mjs'; import { CMD, submitDue, notify, fire, policyJobs, overdue, briefing } from './domain.mjs'; import { seedDemo, MINWAGE } from './seed.mjs'; import { post, isClosed } from './ledger.mjs'; import { limits, blocked, logError } from './ops.mjs';
+import { Store, today, addDays } from './db.mjs'; import { CMD, submitDue, notify, fire, policyJobs, overdue, briefing } from './domain.mjs'; import { seedDemo, MINWAGE } from './seed.mjs'; import { dailyPlus } from './plus.mjs'; import './plus2.mjs'; import { dailyHr } from './plus3.mjs'; import { dailyWork } from './plus4.mjs'; import { dailyMore } from './plus5.mjs'; import { post, isClosed } from './ledger.mjs'; import { limits, blocked, logError } from './ops.mjs';
 
-const dueToday = (cycle, day, t) => { const w = new Date(t).getUTCDay() || 7, d = +t.slice(8), last = +addDays(addDays(t.slice(0, 8) + '01', 31).slice(0, 8) + '01', -1).slice(8); return cycle === '매일' ? w < 6 : cycle === '매주' ? w === (day || 1) : d === Math.min(day || 1, last); };
+export const dueToday = (cycle, day, t) => { const w = new Date(t).getUTCDay() || 7, d = +t.slice(8), last = +addDays(addDays(t.slice(0, 8) + '01', 31).slice(0, 8) + '01', -1).slice(8); return cycle === '매일' ? w < 6 : cycle === '매주' ? w === (day || 1) : d === Math.min(day || 1, last); };
 // Work that must happen without anyone pressing a button. Safe to run as often as you like.
 export function daily(s) {
   const t = today(), mark = s.all('jobmark')[0]; if (mark?.date === t) return; mark ? s.upd(mark.id, { date: t }) : s.ins('jobmark', { date: t });
@@ -12,7 +12,7 @@ export function daily(s) {
   for (const k of s.all('taskrule', k => k.status === '사용' && k.last !== ym && start && (k.when === '매월 초' || k.when === '분기 초' && +ym.slice(5) % 3 === 1))) { fire(s, k.when, null, ym, [k]); s.upd(k.id, { last: ym }); }
   if (s.all('taskrule', k => k.status === '사용' && k.when === '미수금 연체').length) for (const id of Object.keys(overdue(s, s.policy('work', 'arDays')))) fire(s, '미수금 연체', null, s.get(id)?.name);
   for (const [year, hourly] of MINWAGE) if (year > Math.max(0, ...s.all('minwage').map(w => w.year))) s.ins('minwage', { year, hourly, name: '고용노동부 고시' });
-  policyJobs(s);
+  policyJobs(s); dailyPlus(s); dailyHr(s); dailyWork(s); dailyMore(s);
   for (const n of s.all('notif', n => n.at < addDays(t, -60))) s.del(n.id);
 }
 const TABLES = ['records', 'seqs', 'audit', 'users'];

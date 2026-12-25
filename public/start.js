@@ -31,8 +31,8 @@ export async function pairDialog() {
   const show = () => $('[data-l]', d).textContent = left > 0 ? `${Math.floor(left / 60)}분 ${left % 60}초 남았습니다` : '시간이 지났습니다. 창을 닫고 다시 띄우세요'; show();
   const t = setInterval(async () => { left--; show(); if (left <= 0) { $('.qrb', d).innerHTML = ''; return clearInterval(t); } if (left % 3 === 0) { const r = await api('pair').catch(() => null); if (r && !r.waiting && left > 3) { clearInterval(t); d.close(); toast('휴대폰이 연결됐습니다'); if (/p:start/.test(location.pathname)) reload(); } } }, 1000); d.addEventListener('close', () => clearInterval(t));
 }
-export function inviteDialog(role = '일반') {
-  const F = PF('name:이름*|email:이메일|dept:부서@dept|role:맡은 일=' + Object.keys(ROLES).join(',')), row = v => `<fieldset class="ivr"><div class="fg">${F.map(f => `<label class="f"><span>${f.label}</span>${input({ ...f, required: false }, v[f.key], 'x').replace(' id="x"', '')}</label>`).join('')}</div></fieldset>`;
+export async function inviteDialog(role = '일반') {
+  const F = PF('name:이름*|email:이메일|dept:부서@dept|role:맡은 일=' + [...new Set([...Object.keys(ROLES), ...(await api('bundles')).map(b => b.name)])].join(',')), row = v => `<fieldset class="ivr"><div class="fg">${F.map(f => `<label class="f"><span>${f.label}</span>${input({ ...f, required: false }, v[f.key], 'x').replace(' id="x"', '')}</label>`).join('')}</div></fieldset>`;
   const d = modal('직원 초대', `<p>받은 사람이 링크를 열어 비밀번호를 정하면 끝납니다. 링크는 7일 동안 한 번만 쓸 수 있습니다.</p><form><div data-rows>${row({ role })}</div><button type="button" class="b s" data-add>${icon('plus')}한 명 더</button><p class="note">맡은 일에 따라 볼 수 있는 업무가 정해집니다. 결재, 업무, 메신저, 메일, 포털은 모두 씁니다. 나중에 시스템 › 권한관리에서 바꿀 수 있습니다.</p><div class="fa"><button class="b p">초대 링크 만들기</button></div></form>`, { wide: 1 }); bindForm($('form', d));
   $('[data-add]', d).onclick = () => { $('[data-rows]', d).insertAdjacentHTML('beforeend', row({ role: '일반' })); $$('[name=name]', d).at(-1).focus(); };
   $('form', d).onsubmit = guard(async e => {

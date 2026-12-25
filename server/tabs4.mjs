@@ -1,0 +1,36 @@
+// Tabs added in 0.18 for people, general affairs and approvals. Same shape as tabs2.mjs.
+import { today, addDays, addMonths, dayDiff } from './db.mjs'; import { won } from './ledger.mjs';
+import { MONTH, monthEnd } from './domain.mjs'; import { T, K, sum, pct, nm, MON } from './reports.mjs'; import { unused, laborRows } from './plus3.mjs';
+const rep = (title, tables, o) => ({ title, tables, ...o }), pays = ctx => ctx.user.role === 'admin' || (ctx.user.perms?.hr || 0) >= 3;
+
+export const MORE3 = {
+  laborCost: { base: '배부한 것만',
+    '공통비까지 배부'(s, p) {
+      const m = MONTH(p.month || today().slice(0, 7)), L = laborRows(s, m), some = L.some(r => r.id), J = s.all('journal', j => j.source === '인건비 배부' && j.srcId === m && j.status === '확정').at(-1), ok = s.all('payslip', x => x.month === m && x.status !== '작성중').length;
+      return rep(`공통비까지 나눈 인건비 · ${m}`, [T('', 'name:프로젝트|direct:직접 배부:won|share:비율:pct|common:공통비 몫:won|total:합계:won', L.map(r => ({ ...r, id: undefined, share: pct(r.share, 1) })), { total: { name: '합계', direct: sum(L, r => r.direct), common: sum(L, r => r.common), total: sum(L, r => r.total) } })], { params: MON, p: { month: m }, sub: J ? `전표 ${J.no}로 나눴습니다` : '', actions: some && ok ? [{ label: J ? '전표 다시 만들기' : '배부 전표 만들기', cmd: 'laborPost', params: { month: m }, confirm: `${m} 급여를 프로젝트별 비용으로 나누는 전표를 만들까요?` }] : [], note: '배부하지 않은 급여를 직접 배부한 금액의 비율대로 나눕니다. 급여대장을 확정하고 배부 검토에서 승인한 뒤에 전표를 만들 수 있습니다.' });
+    } },
+  leaveBalance: { base: '잔여',
+    '소멸·수당 정산'(s, p, ctx) {
+      const see = pays(ctx), m = today().slice(0, 7), L = s.all('employee', e => e.status !== '퇴사' && ['정규직', '계약직'].includes(e.kind) && e.joined).map(e => { const r = unused(s, e); return r && { _id: e.id, name: e.name, from: r.from, end: r.end, left: r.left, pay: see ? won(r.daily * r.left) : undefined, state: r.done ? `${r.done} 급여항목에 넣음` : r.pushed ? '두 번 촉구함, 소멸' : '수당 지급 대상', _tone: r.done || r.pushed ? '' : 'warn', open: !r.done && !r.pushed }; }).filter(Boolean);
+      return rep('지난 연차의 소멸과 수당', [T('', `name:직원|from:발생일|end:사용 기한|left:못 쓴 연차:num${see ? '|pay:수당(어림):won' : ''}|state:처리`, L, see && L.some(r => r.open) ? { select: { cmd: 'leavePay', label: `${m} 급여항목에 넣기`, qty: 'left' } } : {})], { kpis: [K('수당 지급 대상', L.filter(r => r.open).length), ...(see ? [K('수당 합계', sum(L.filter(r => r.open), r => r.pay), 'won')] : [])], note: '수당은 월 기본급을 월 소정근로시간으로 나눈 시급으로 어림합니다. 다른 통상임금이 있으면 급여항목에서 고치세요. 사용 촉진으로 수당 지급 의무가 없어지려면 두 번의 촉구를 정해진 시기에 서면으로 해야 하니 노무사에게 확인하세요.' });
+    } },
+  insFile: { base: '신고 자료',
+    '산출·고지 대사'(s, p) {
+      const m = MONTH(p.month || today().slice(0, 7)), L = s.all('payslip', x => x.month === m), y = +m.slice(0, 4), r = s.all('rateset', r => r.year <= y).sort((a, b) => b.year - a.year)[0] || {}, base = sum(L.filter(x => !/고용|모두/.test(s.get(x.employee)?.insOut || '')), x => x.taxable), got = k => sum(s.all('inotice', x => x.month === m && x.kind === k), x => x.amount);
+      const rows = [['국민연금', sum(L, x => x.np), sum(L, x => x.np)], ['건강보험', sum(L, x => x.hi + x.ltc), sum(L, x => x.hi + x.ltc)], ['고용보험', sum(L, x => x.ei), sum(L, x => x.ei) + won(base * (r.eiCo || 0) / 100)], ['산재보험', 0, won(base * (r.wc || 0) / 100)]].map(([kind, own, co]) => { const bill = got(kind), calc = own + co; return { kind, own, co, calc, bill, gap: bill ? bill - calc : undefined, state: !bill ? '고지 전' : Math.abs(bill - calc) < 100 ? '맞음' : '확인', _tone: bill && Math.abs(bill - calc) >= 100 ? 'warn' : '', _go: 'e:inotice?month=' + m }; });
+      return rep(`4대보험 산출액과 고지액 · ${m}`, [T('', 'kind:보험|own:근로자 부담:won|co:회사 부담:won|calc:산출 합계:won|bill:고지액:won|gap:차이:won|state:상태', rows, { total: { kind: '합계', own: sum(rows, r => r.own), co: sum(rows, r => r.co), calc: sum(rows, r => r.calc), bill: sum(rows, r => r.bill) } })], { params: MON, p: { month: m }, note: '산출액은 급여대장의 이번 달 급여로, 고지액은 공단에 신고된 보수로 계산해서 서로 다를 수 있습니다. 차이가 크면 보수월액 변경 신고를 확인하세요.' });
+    } },
+  retire: { base: '퇴직금·DB 추계',
+    'DC 산정·납입'(s, p) {
+      const y = /^\d{4}$/.test(p.year || '') ? p.year : today().slice(0, 4), def = s.policy('hr', 'pensionKind'), L = s.all('employee', e => ['정규직', '계약직'].includes(e.kind) && (e.pension || def) === 'DC형' && (e.status !== '퇴사' || e.left?.startsWith(y))).map(e => { const wage = sum(s.all('payslip', x => x.employee === e.id && x.month.startsWith(y) && x.status !== '작성중'), x => x.gross), need = won(wage / 12), paid = sum(s.all('dcledger', x => x.employee === e.id && x.date.startsWith(y)), x => x.amount); return { _id: e.id, name: e.name, wage, need, paid, left: Math.max(0, need - paid), _tone: need > paid ? 'warn' : '' }; });
+      return rep(`퇴직연금 DC 부담금 · ${y}`, [T('', 'name:직원|wage:올해 임금 총액:won|need:부담금(12분의 1):won|paid:납입한 금액:won|left:더 낼 금액:won', L, L.some(r => r.left) ? { select: { cmd: 'dcPay', label: '오늘 납입한 것으로 적기', qty: 'left' } } : {})], { params: 'year:연도', p: { year: y }, kpis: [K('부담금', sum(L, r => r.need), 'won'), K('더 낼 금액', sum(L, r => r.left), 'won')], note: '확정한 급여대장의 지급합계로 계산합니다. 규약에서 정한 납입 비율과 날짜가 다르면 규약을 따르세요.' });
+    } },
+  shareholders: { base: '명부',
+    '소집 통지 명단'(s) { const L = s.all('shareholder'), t = sum(L, x => x.shares), next = s.all('meeting', x => x.kind !== '이사회' && x.date >= today() && x.status === '소집').sort((a, b) => a.date < b.date ? -1 : 1)[0], col = 'name:주주|kind:구분|shares:주식수:num|rate:지분율:pct|', row = x => ({ ...x, _open: ['shareholder', x.id], rate: pct(x.shares, t), miss: (x.eNotice ? x.email : x.address) ? '' : x.eNotice ? '이메일 없음' : '주소 없음', _tone: (x.eNotice ? x.email : x.address) ? '' : 'bad' }); return rep('주주총회 소집 통지 명단', [T('우편으로 보낼 주주', col + 'address:주소|miss:확인', L.filter(x => !x.eNotice).map(row)), T('전자 통지에 동의한 주주', col + 'email:이메일|miss:확인', L.filter(x => x.eNotice).map(row))], { sub: next ? `${next.kind} ${next.date} · ${next.name}` : '', actions: L.some(x => !x.eNotice && x.email) ? [{ label: '전자 통지 동의 요청 메일', cmd: 'holderAsk', plain: 1, confirm: `이메일이 있는 주주 ${L.filter(x => !x.eNotice && x.email).length}명에게 이메일 통지에 동의하는지 묻는 메일을 보낼까요?` }] : [], kpis: next ? [K('총회까지', dayDiff(today(), next.date))] : [], note: '통지 기한은 회사 규모와 정관에 따라 다르니 확인하세요. 보낸 날은 주총·이사회의 소집 통지일에 적습니다.' }); } },
+  hrStats: { base: '요약',
+    '연령·입퇴사'(s) {
+      const t = today(), all = s.all('employee', e => e.joined), E = all.filter(e => e.status !== '퇴사'), age = e => e.birth ? Math.floor(dayDiff(e.birth, t) / 365.2425) : null, band = [['20대 이하', 0, 30], ['30대', 30, 40], ['40대', 40, 50], ['50대', 50, 60], ['60대 이상', 60, 200]], rows = [];
+      for (let i = 11; i >= 0; i--) { const m = addMonths(t.slice(0, 8) + '01', -i).slice(0, 7), end = monthEnd(m), n = all.filter(e => e.joined <= end && (!e.left || e.left > end)).length, inn = all.filter(e => e.joined.startsWith(m)).length, out = all.filter(e => e.left?.startsWith(m)).length; rows.push({ m, inn, out, n, rate: pct(out, n + out) }); }
+      return rep('연령과 입퇴사', [T('최근 12개월', 'm:월|inn:입사:num|out:퇴사:num|n:월말 인원:num|rate:퇴사율:pct', rows.toReversed())], { charts: [{ type: 'hbar', title: '연령대', fmt: 'num', data: [...band.map(([k, a, b]) => [k, E.filter(e => age(e) !== null && age(e) >= a && age(e) < b).length]), ['생년월일 없음', E.filter(e => age(e) === null).length]] }, { type: 'donut', title: '성별', fmt: 'num', data: ['남', '여', ''].map(g => [g || '미입력', E.filter(e => (e.gender || '') === g).length]).filter(x => x[1]) }] });
+    } },
+};

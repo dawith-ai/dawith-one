@@ -1,8 +1,8 @@
 import test, { before, after } from 'node:test'; import assert from 'node:assert/strict'; import { start, balances } from './util.mjs';
-import { Store, today, addDays, addMonths } from '../server/db.mjs'; import { monthEnd, workdays } from '../server/domain.mjs';
+import { Store, today, addDays, addMonths } from '../server/db.mjs'; import { monthEnd, workdays } from '../server/domain.mjs'; import { holiday } from '../shared/holiday.mjs';
 const T = today(), Y = +T.slice(0, 4), M = addMonths(T.slice(0, 8) + '01', -1).slice(0, 7), P = addMonths(M + '-01', -1).slice(0, 7); let s, c, co, st, me, A;
 const add = (t, v) => c.ok('e/' + t, v), rows = async t => (await c.ok('e/' + t)).rows, run = (t, id, a, b = {}) => c(`do/${t}/${id}/${encodeURIComponent(a)}`, b), ok = async (...a) => { const r = await run(...a); assert.equal(r._status, 200, r.error); return r; }, set = (module, values) => c.ok('policy', { module, values });
-const day1 = (() => { let d = M + '-01'; while (!workdays(d, d)) d = addDays(d, 1); return d; })(), slip = async (id, m = M) => (await rows('payslip')).find(x => x.employee === id && x.month === m), pay = (m = M, o = {}) => c.ok('cmd/payrollRun', { month: m, ...o });
+const day1 = (() => { let d = M + '-01'; while (!workdays(d, d) || holiday(d)) d = addDays(d, 1); return d; })(), slip = async (id, m = M) => (await rows('payslip')).find(x => x.employee === id && x.month === m), pay = (m = M, o = {}) => c.ok('cmd/payrollRun', { month: m, ...o });
 before(async () => {
   s = await start(); c = s.client(); await c.ok('register', { name: '인사상사', person: '김인사', email: 'h@example.com', password: 'long-enough-1' }); co = s.db.prepare("SELECT id FROM companies WHERE name='인사상사'").get().id; st = new Store(s.db, co); me = (await c.ok('me')).user.emp; A = Object.fromEntries((await rows('account')).map(a => [a.code, a.id]));
   if (!(await rows('rateset')).some(r => r.year <= +P.slice(0, 4))) await add('rateset', { year: Y - 1, np: 4.5, hi: 3.5, ltc: 12.9, ei: .9, eiCo: .25, wc: .7 });

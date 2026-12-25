@@ -93,3 +93,8 @@ export class Store {
   warn(t) { (this.warns ??= new Set()).add(t); }
 }
 const clean = d => { const o = {}; for (const [k, v] of Object.entries(d)) if (!['id', 'type', 'status', '_by', '_at', '_up'].includes(k) && v !== undefined && v !== null && v !== '') o[k] = v; return o; };
+// One address, or a block such as 203.0.113.0/24. Anything after a space is the company's own note.
+export function ipIn(list, ip) {
+  const n = a => { const p = String(a).split('.'); return p.length === 4 && p.every(x => /^\d{1,3}$/.test(x) && +x < 256) ? p.reduce((t, x) => t * 256 + +x, 0) : NaN; }, me = n(ip);
+  return String(list).split(',').map(x => x.trim().split(/\s/)[0]).filter(Boolean).some(x => { const [a, bits] = x.split('/'); if (bits === undefined) return x === ip; const w = +bits, k = 2 ** (32 - w); return /^\d{1,2}$/.test(bits) && w >= 8 && w <= 32 && Math.floor(n(a) / k) === Math.floor(me / k); });
+}

@@ -1,5 +1,5 @@
 // Things that belong to this phone or PC: service worker, notifications, position, shared files.
-import { api, toast } from './ui.js';
+import { api, toast, S } from './ui.js';
 // Chrome offers installation once per page load; keep the offer for the install button.
 export const installer = { event: null }; addEventListener('beforeinstallprompt', e => { e.preventDefault(); installer.event = e; });
 export const canPush = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
@@ -25,8 +25,10 @@ const pinHash = async (pin, salt) => [...new Uint8Array(await crypto.subtle.dige
 const pinKey = u => 'pin:' + u;
 export const hasPin = u => !!localStorage[pinKey(u)];
 export async function setPin(u, pin) { if (!/^\d{4,8}$/.test(pin)) throw new Error('PIN은 숫자 4~8자리로 정하세요'); const salt = crypto.randomUUID(); localStorage[pinKey(u)] = salt + ':' + await pinHash(pin, salt); }
-let guards = false;
-export function startGuards(S, out) {
+let guards = false; export let lockNow = () => {};
+// A company that insists on the lock but left the minutes at 0 gets five.
+export const lockMin = () => S.policy.login?.lockMin || (S.policy.login?.lockMust ? 5 : 0);
+export function startGuards(out) {
   if (guards) return; guards = true; const P = () => S.policy.login || {}, u = S.me.user.id; let last = Date.now(), locked = false; const seen = +sessionStorage.seen || 0;
   const touch = () => { if (locked) return; last = Date.now(); sessionStorage.seen = last; }; for (const e of ['pointerdown', 'keydown', 'wheel', 'touchstart']) addEventListener(e, touch, { passive: true, capture: true });
   const lock = () => {
@@ -34,8 +36,10 @@ export function startGuards(S, out) {
     d.oncancel = e => e.preventDefault(); d.addEventListener('close', () => { if (locked) d.showModal(); }); document.body.append(d); d.showModal(); d.querySelector('[data-lo]').onclick = out;
     d.querySelector('form').onsubmit = async e => { e.preventDefault(); const i = d.querySelector('input'), [salt, h] = localStorage[pinKey(u)].split(':'); if (await pinHash(i.value, salt) === h) { locked = false; touch(); d.remove(); } else { i.value = ''; if (++bad >= 5) return out(); d.querySelector('.neg').textContent = `PIN이 다릅니다. ${5 - bad}번 더 틀리면 로그아웃합니다`; } };
   };
-  if (P().lockMin > 0 && hasPin(u) && seen && Date.now() - seen > P().lockMin * 6e4) lock(); if (!locked) touch();
-  const check = () => { const idle = (Date.now() - last) / 6e4, p = P(); if (p.idleMin > 0 && idle >= p.idleMin) return out(); if (p.lockMin > 0 && idle >= p.lockMin) lock(); }; setInterval(check, 10000); document.addEventListener('visibilitychange', () => { if (!document.hidden) check(); });
-  if (P().lockMin > 0 && !hasPin(u)) toast('회사에서 화면 잠금을 쓰도록 정했습니다. 내 프로필 설정에서 PIN을 만드세요', 1);
+  lockNow = lock; if (lockMin() > 0 && hasPin(u) && seen && Date.now() - seen > lockMin() * 6e4) lock(); if (!locked) touch();
+  // Until a PIN is chosen on this device the screen stays behind the dialog.
+  let asking; const must = () => { if (asking || !P().lockMust || hasPin(u)) return; asking = document.createElement('dialog'); asking.className = 'lock'; asking.innerHTML = '<form><h2>화면 잠금 PIN을 정하세요</h2><p>회사에서 화면 잠금을 쓰도록 정했습니다. 자리를 비우면 화면을 가리고, 이 PIN으로 다시 엽니다.</p><input type="password" inputmode="numeric" maxlength="8" autocomplete="off" aria-label="숫자 4~8자리" placeholder="숫자 4~8자리" required><p class="neg" role="alert"></p><div class="fa"><button type="button" class="b" data-lo>로그아웃</button><button class="b p">저장</button></div></form>'; const d = asking; d.oncancel = e => e.preventDefault(); d.addEventListener('close', () => { if (asking) d.showModal(); }); document.body.append(d); d.showModal(); d.querySelector('[data-lo]').onclick = out; d.querySelector('form').onsubmit = async e => { e.preventDefault(); try { await setPin(u, d.querySelector('input').value); asking = null; d.remove(); toast('PIN을 저장했습니다'); } catch (x) { d.querySelector('.neg').textContent = x.message; } }; }; must();
+  const check = () => { const idle = (Date.now() - last) / 6e4, p = P(); if (p.idleMin > 0 && idle >= p.idleMin) return out(); if (lockMin() > 0 && idle >= lockMin()) lock(); must(); }; setInterval(check, 10000); document.addEventListener('visibilitychange', () => { if (!document.hidden) check(); });
+  if (lockMin() > 0 && !P().lockMust && !hasPin(u)) toast('회사에서 화면 잠금을 쓰도록 정했습니다. 내 프로필 설정에서 PIN을 만드세요', 1);
   if (P().watermark) { const c = document.createElement('canvas'), x = c.getContext('2d'), w = document.createElement('div'); c.width = 340; c.height = 200; x.font = '15px sans-serif'; x.fillStyle = 'rgba(120,130,150,.16)'; x.rotate(-.35); x.fillText(`${S.me.user.name} ${S.me.user.email}`, -10, 150); x.fillText(S.me.today, 40, 175); w.className = 'wmk'; w.setAttribute('aria-hidden', 'true'); w.style.backgroundImage = `url(${c.toDataURL()})`; document.body.append(w); }
 }

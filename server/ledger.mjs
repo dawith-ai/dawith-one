@@ -4,6 +4,8 @@ export const REV = { 상품: '401', 제품: '404' }, COGS = { 상품: '451', 제
 export const won = n => Math.round(n || 0);
 
 export const acc = (s, code) => s.rows('account').find(a => a.code === String(code))?.id || fail(`계정과목 ${code}이(가) 없습니다`);
+// Accounts that companies made before 0.18 do not have yet.
+export const needAcc = (s, code, name, group) => s.all('account').find(a => a.code === code)?.id || s.ins('account', { code, name, group }).id;
 export const isClosed = (s, date) => s.all('period').some(p => p.month === date.slice(0, 7) && p.closed);
 export const openPeriod = (s, date) => { if (!/^\d{4}-\d\d-\d\d$/.test(date || '') || isNaN(Date.parse(date))) fail('일자가 올바르지 않습니다'); const from = s.policy('accounting', 'postFrom'); if (from && date < from) fail(`전기 개시일(${from})보다 앞선 날짜에는 기록할 수 없습니다`); if (isClosed(s, date)) fail(`${date.slice(0, 7)}은(는) 마감된 달입니다. 마감을 풀어야 기록할 수 있습니다`); };
 
@@ -32,7 +34,7 @@ export function stock(s, until) {
   for (const m of s.all('move')) {
     if (until && m.date > until) continue;
     const x = st[m.item] ??= { qty: 0, value: 0, wh: {} }, sg = sign(m), q = Math.abs(m.qty);
-    x.qty += sg * q; x.value += sg * (m.cost || 0);
+    x.qty += sg * q; x.value += sg * (m.cost || 0) + (m.adj || 0);
     if (m.kind === '이동') { x.wh[m.warehouse] = (x.wh[m.warehouse] || 0) - q; x.wh[m.toWarehouse] = (x.wh[m.toWarehouse] || 0) + q; } else x.wh[m.warehouse] = (x.wh[m.warehouse] || 0) + sg * q;
   }
   return st;
@@ -54,6 +56,18 @@ export function addMove(s, o, counter) {
   const m = s.ins('move', { ...o, back: undefined, no: s.seq('MV', o.date), qty, cost }, '정상');
   if (counter && cost > 0) { const inv = { a: INV[item.kind] }, c = { a: counter }; post(s, { date: o.date, note: `${o.kind} ${item.name} ${q}${item.unit || ''}`, source: m.no, srcId: m.id, lines: sg > 0 ? [{ ...inv, debit: cost }, { ...c, credit: cost }] : [{ ...c, debit: cost }, { ...inv, credit: cost }] }); }
   return m;
+}
+// What is left of every lot of an item in one warehouse (or everywhere), the one that expires first in front.
+export function lots(s, item, wh) {
+  const g = {};
+  for (const m of s.by('move', 'item', item)) { if (!m.lot) continue; const x = g[m.lot] ??= { lot: m.lot, left: 0, in: 0, out: 0, first: m.date }, q = Math.abs(m.qty), sg = m.kind === '이동' ? (!wh ? 0 : m.warehouse === wh ? -1 : m.toWarehouse === wh ? 1 : 0) : !wh || m.warehouse === wh ? sign(m) : 0; x.left = +(x.left + sg * q).toFixed(4); if (m.status !== '취소') { if (sg > 0) x.in = +(x.in + q).toFixed(4); if (sg < 0) x.out = +(x.out + q).toFixed(4); } if (m.expiry && sign(m) > 0) x.expiry = m.expiry; if (m.date < x.first) x.first = m.date; }
+  return Object.values(g).sort((a, b) => (a.expiry || '9') < (b.expiry || '9') ? -1 : (a.expiry || '9') > (b.expiry || '9') ? 1 : a.first < b.first ? -1 : 1);
+}
+// Goods going out: a lot that was named must have enough left; without one, items kept by lot leave from the lot that expires first.
+export function issue(s, o, counter) {
+  const it = s.get(o.item, 'item'); if (o.lot) { const have = lots(s, o.item, o.warehouse).find(x => x.lot === o.lot)?.left || 0; if (have < o.qty) fail(`${it?.name} LOT ${o.lot}에 남은 수량은 ${have}입니다`); return addMove(s, o, counter).cost; }
+  if (!it?.lot || !s.policy('logistics', 'lotAuto')) return addMove(s, o, counter).cost; let left = o.qty, cost = 0; for (const x of lots(s, o.item, o.warehouse)) { if (!(left > 0)) break; const q = Math.min(left, x.left); if (!(q > 0)) continue; cost += addMove(s, { ...o, qty: q, lot: x.lot }, counter).cost; left = +(left - q).toFixed(4); }
+  return left > 0 ? cost + addMove(s, { ...o, qty: left }, counter).cost : cost;
 }
 // Department/project filter of the current report; lines without the value are left out.
 export const inDim = (s, l) => !s.dim || Object.entries(s.dim).every(([k, v]) => l[k] === v);

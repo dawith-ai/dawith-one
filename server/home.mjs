@@ -16,7 +16,7 @@ export async function route(request, { key, main, home }) {
   let t; if (/^\/api\/(join|pairuse|reset|verify)$|^\/ops\/api\/use$|^\/oauth\/token$/.test(p) && request.method === 'POST') {
     if (Number(request.headers.get('content-length')) > 65536) return main.fetch(request); const text = await request.text(); request = new Request(request, { body: text });
     try { const j = p === '/oauth/token' ? Object.fromEntries(new URLSearchParams(text)) : JSON.parse(text); t = String(j.token || j.refresh_token || j.code || ''); } catch { t = ''; }
-  } else t = p === '/api/sso/back' ? new URL(request.url).searchParams.get('state') : p.startsWith('/api/hook/') ? p.slice(10) : request.headers.get('authorization')?.match(/^Bearer (.+)$/)?.[1] || request.headers.get('cookie')?.match(/(?:^|; )sid=([\w-]+)/)?.[1];
+  } else t = p === '/api/sso/back' ? new URL(request.url).searchParams.get('state') : p.startsWith('/api/hook/') ? p.slice(10) : p.startsWith('/api/ics/') ? p.slice(9).replace(/\.ics$/, '') : request.headers.get('authorization')?.match(/^Bearer (.+)$/)?.[1] || request.headers.get('cookie')?.match(/(?:^|; )sid=([\w-]+)/)?.[1];
   const code = t && (codeIn(key, t) || await main.where(sha(t))); return (code ? home(code) : main).fetch(request);
 }
 
@@ -102,7 +102,7 @@ export function createHome(db, { key, main, home, send, dial, fetch, web, opsKey
         db.tx(() => {
           run('DELETE FROM archive WHERE code=?', c.code); for (const [i, p] of [...now.parts, Buffer.from(JSON.stringify(now.extra))].entries()) for (let k = 0; k * CHUNK < p.length; k++) run('INSERT INTO archive VALUES(?,?,?,?)', c.code, i, k, p.subarray(k * CHUNK, (k + 1) * CHUNK));
           setMeta(db, 'archived:' + c.code, { at: Date.now(), id, parts: now.parts.length, files: now.files.map(f => f[0]) }); const hash = h => typeof h === 'string' && run('INSERT OR REPLACE INTO moved VALUES(?,?)', h, c.code);
-          for (const x of now.extra.sessions) hash(x.id); for (const x of now.extra.meta) hash(x.key.split(':').at(-1)); for (const r of all("SELECT data FROM records WHERE company=? AND type IN ('apikey','invite','pair','roomhook','aigrant','scim','ssostate','guest')", id)) { const v = JSON.parse(r.data); for (const k of ['hash', 'code', 'access', 'refresh', 'was']) if (/^[0-9a-f]{64}$/.test(v[k])) hash(v[k]); }
+          for (const x of now.extra.sessions) hash(x.id); for (const x of now.extra.meta) hash(x.key.split(':').at(-1)); for (const r of all("SELECT data FROM records WHERE company=? AND type IN ('apikey','invite','pair','roomhook','aigrant','scim','ssostate','guest','icslink')", id)) { const v = JSON.parse(r.data); for (const k of ['hash', 'code', 'access', 'refresh', 'was']) if (/^[0-9a-f]{64}$/.test(v[k])) hash(v[k]); }
           const L = all('SELECT email FROM users WHERE company=? AND active=1', id).map(u => u.email), created = one('SELECT created FROM companies WHERE id=?', id).created; drop(db, id); learn({ code: c.code, id, name: c.name, created, emails: L });
         });
         handler.drop(id); await wake(); return { msg: `${c.name}을(를) 전용 DB로 옮겼습니다. 자료 ${s.count.records.toLocaleString('ko-KR')}건과 첨부 ${s.files.length.toLocaleString('ko-KR')}개가 원본과 같습니다` };
