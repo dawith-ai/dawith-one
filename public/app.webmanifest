@@ -1,0 +1,19 @@
+{
+  "id": "/", "name": "Dawith ONE ERP", "short_name": "Dawith ONE", "lang": "ko", "start_url": "/", "scope": "/", "display": "standalone", "orientation": "any",
+  "description": "회계, 영업, 재고, 급여, 전자결재, 사내 메신저를 한곳에서 쓰는 업무 시스템",
+  "background_color": "#f6f7fb", "theme_color": "#0a43c2", "categories": ["business", "productivity"],
+  "icons": [
+    { "src": "/logo.svg", "sizes": "any", "type": "image/svg+xml" },
+    { "src": "/icons/192.png", "sizes": "192x192", "type": "image/png" }, { "src": "/icons/512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "/icons/mask-192.png", "sizes": "192x192", "type": "image/png", "purpose": "maskable" }, { "src": "/icons/mask-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ],
+  "shortcuts": [
+    { "name": "출퇴근 찍기", "short_name": "출퇴근", "url": "/portal/p:myattend", "icons": [{ "src": "/icons/192.png", "sizes": "192x192" }] },
+    { "name": "온톡 열기", "short_name": "온톡", "url": "/messenger", "icons": [{ "src": "/icons/192.png", "sizes": "192x192" }] },
+    { "name": "영수증으로 지출결의", "short_name": "영수증", "url": "/approval/p:draft?form=지출결의서&photo=1", "icons": [{ "src": "/icons/192.png", "sizes": "192x192" }] },
+    { "name": "내 급여명세서", "short_name": "급여", "url": "/portal/e:payslip?employee=me", "icons": [{ "src": "/icons/192.png", "sizes": "192x192" }] },
+    { "name": "결재함", "short_name": "결재", "url": "/approval", "icons": [{ "src": "/icons/192.png", "sizes": "192x192" }] },
+    { "name": "경영 현황", "short_name": "경영", "url": "/dashboard", "icons": [{ "src": "/icons/192.png", "sizes": "192x192" }] }
+  ],
+  "share_target": { "action": "/share-target", "method": "POST", "enctype": "multipart/form-data", "params": { "title": "title", "text": "text", "url": "url", "files": [{ "name": "media", "accept": ["*/*"] }] } }
+}

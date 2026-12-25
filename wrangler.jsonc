@@ -1,0 +1,14 @@
+{
+  "name": "dawith-one",
+  "main": "worker.mjs",
+  "compatibility_date": "2026-05-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "build": { "command": "rm -rf dist && mkdir dist && cp -R public/. dist && cp -R shared dist/shared" },
+  "assets": { "directory": "dist", "binding": "ASSETS", "run_worker_first": true, "html_handling": "none" },
+  "durable_objects": { "bindings": [{ "name": "ERP", "class_name": "Erp" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Erp"] }],
+  // Daily backup. Create the bucket first (README, 운영), then remove the slashes. A deploy fails while the bucket does not exist.
+  // "r2_buckets": [{ "binding": "BACKUP", "bucket_name": "dawith-one-backup" }],
+  "vars": { "SECURE_COOKIE": "1", "MAX_FILES_MB": "300" },
+  "observability": { "enabled": true }
+}

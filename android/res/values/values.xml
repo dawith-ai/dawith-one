@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="app">Dawith ONE</string>
+  <string name="host">@HOST@</string>
+  <string name="statements">[{\"relation\":[\"delegate_permission/common.handle_all_urls\"],\"target\":{\"namespace\":\"web\",\"site\":\"https://@HOST@\"}}]</string>
+  <string name="s1">출퇴근</string><string name="s1l">출퇴근 찍기</string>
+  <string name="s2">온톡</string><string name="s2l">온톡 열기</string>
+  <string name="s3">영수증</string><string name="s3l">영수증으로 지출결의</string>
+  <string name="s4">급여</string><string name="s4l">내 급여명세서</string>
+  <string name="nobrowser">웹 브라우저가 필요합니다. Chrome을 설치하거나 켜 주세요</string>
+  <color name="brand">#0a43c2</color>
+  <style name="App" parent="@android:style/Theme.Material.Light.NoActionBar"><item name="android:windowBackground">@drawable/splash</item><item name="android:statusBarColor">@color/brand</item></style>
+</resources>

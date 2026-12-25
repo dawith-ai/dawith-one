@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- @HOST@ is filled in by build.sh. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="kr.dawith.one">
+  <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="36" />
+  <uses-permission android:name="android.permission.INTERNET" />
+  <queries>
+    <intent><action android:name="android.support.customtabs.action.CustomTabsService" /></intent>
+    <intent><action android:name="android.intent.action.VIEW" /><category android:name="android.intent.category.BROWSABLE" /><data android:scheme="https" /></intent>
+  </queries>
+  <application android:label="@string/app" android:icon="@mipmap/icon" android:theme="@style/App" android:allowBackup="false">
+    <meta-data android:name="asset_statements" android:resource="@string/statements" />
+    <activity android:name=".Main" android:exported="true">
+      <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
+      <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
+      <intent-filter android:autoVerify="true"><action android:name="android.intent.action.VIEW" /><category android:name="android.intent.category.DEFAULT" /><category android:name="android.intent.category.BROWSABLE" /><data android:scheme="https" android:host="@HOST@" /></intent-filter>
+    </activity>
+    <!-- Every share opens its own window; otherwise Android would only bring the previous share back. -->
+    <activity android:name=".Share" android:exported="true" android:documentLaunchMode="always" android:autoRemoveFromRecents="true">
+      <intent-filter><action android:name="android.intent.action.SEND" /><action android:name="android.intent.action.SEND_MULTIPLE" /><category android:name="android.intent.category.DEFAULT" /><data android:mimeType="*/*" /></intent-filter>
+    </activity>
+  </application>
+</manifest>

@@ -1,0 +1,14 @@
+services:
+  erp:
+    build: .
+    restart: unless-stopped
+    # Reachable from this computer only. Put an https:// address in front before inviting people (README).
+    ports: ["127.0.0.1:4300:4300"]
+    volumes: ["data:/data"]
+    environment:
+      SECURE_COOKIE: ${SECURE_COOKIE:-}
+      TRUST_PROXY: ${TRUST_PROXY:-}
+      SIGNUP: ${SIGNUP:-}
+      DEMO: ${DEMO:-}
+volumes:
+  data:

@@ -1,0 +1,25 @@
+import http from 'node:http'; import https from 'node:https'; import fs from 'node:fs'; import path from 'node:path'; import dns from 'node:dns/promises'; import net from 'node:net'; import tls from 'node:tls';
+import { createHandler, TYPES } from './app.mjs';
+const ROOT = path.resolve(import.meta.dirname, '..');
+export const isSite = p => /^\/(intro|install|guide|pricing|tools|legal|developers)(\/|$)/.test(p);
+
+// Only public addresses are allowed, and the checked address is pinned so DNS cannot change in between.
+const PRIVATE = address => /^(0|10|127|169\.254|172\.(1[6-9]|2\d|3[01])|192\.168|2(2[4-9]|[34]\d|5[0-5])|100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7]))\./.test(address) || net.isIPv6(address) && /^(::|f[cde]|::ffff)/i.test(address);
+async function send(u, body) {
+  const { address, family } = await dns.lookup(u.hostname.replace(/^\[|\]$/g, '')); if (PRIVATE(address)) return;
+  await new Promise((ok, no) => https.request(u, { method: 'POST', timeout: 5000, lookup: (h, o, cb) => o.all ? cb(null, [{ address, family }]) : cb(null, address, family), headers: { 'content-type': 'application/json' } }, x => { x.resume(); ok(); }).on('timeout', function () { this.destroy(); }).on('error', no).end(body));
+}
+// Socket for the mail client, with the same address rule. MAIL_PRIVATE=1 allows a mail server inside the office network.
+export async function dial({ host, port, secure }) {
+  const { address } = await dns.lookup(host); if (PRIVATE(address) && process.env.MAIL_PRIVATE !== '1') throw new Error('사내망 주소의 메일 서버에는 연결하지 않습니다');
+  const ca = process.env.MAIL_CA && fs.readFileSync(process.env.MAIL_CA), up = (o, ev) => new Promise((ok, no) => { const s = ev === 'connect' ? net.connect(o) : tls.connect(o); s.setTimeout(15000, () => s.destroy(new Error('메일 서버가 응답하지 않습니다'))); s.once(ev, () => ok(s)); s.once('error', no); });
+  let s = await up({ host: address, port, servername: host, ...(ca ? { ca } : {}) }, secure ? 'secureConnect' : 'connect'), Q = [], wait, end = null; const hook = () => { s.on('data', d => { wait ? (wait.ok(d), wait = null) : Q.push(d); }); const fin = e => { end = e || true; if (wait) { e instanceof Error ? wait.no(e) : wait.ok(null); wait = null; } }; s.on('error', fin); s.on('close', () => end || fin()); }; hook();
+  return { read: () => Q.length ? Promise.resolve(Q.shift()) : end ? end instanceof Error ? Promise.reject(end) : Promise.resolve(null) : new Promise((ok, no) => wait = { ok, no }), write: d => new Promise((ok, no) => s.write(d, e => e ? no(e) : ok())), close: () => s.destroy(),
+    async startTls() { const raw = s; raw.removeAllListeners(); s = await up({ socket: raw, servername: host, ...(ca ? { ca } : {}) }, 'secureConnect'); Q = []; end = null; hook(); } };
+}
+function files(res, url) {
+  const p = url.pathname, shared = p.startsWith('/shared/'), f = path.join(ROOT, shared ? '' : 'public', p), base = path.join(ROOT, shared ? 'shared' : 'public');
+  const t = f.startsWith(base + path.sep) && fs.existsSync(f) && fs.statSync(f).isFile() ? f : path.extname(p) ? null : path.join(ROOT, 'public', isSite(p) ? 'site.html' : 'index.html'); if (!t) { res.writeHead(404); return res.end('없는 파일입니다'); }
+  res.writeHead(200, { 'content-type': (TYPES[path.extname(t)] || 'application/octet-stream') + '; charset=utf-8', 'cache-control': 'no-cache' }); fs.createReadStream(t).pipe(res);
+}
+export const createApp = (db, { key, fetch, dial: d = dial }) => { const h = createHandler(db, { key, send, files, dial: d, fetch }); return Object.assign(http.createServer(h), { flush: h.flush }); };
