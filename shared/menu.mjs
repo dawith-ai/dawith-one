@@ -82,10 +82,20 @@ export const MODULES = [
   { key: 'system', name: '시스템', desc: '회원 · 권한 · 감사', group: '관리', color: '#4b5768', icon: 'shield', groups: g(`
     회사:: 회사정보 >p:company | 시스템 정책 >p:policy
     사람·권한:: 권한관리 >p:perm | 권한 승인 대기 >p:permreq | 로그인 기기 >e:device | 외부 계정 >e:extuser | 로그인 방식 >p:policy?m=login | 회사 계정 로그인 >p:ssocfg | 접속 제한 >p:policy?m=network
-    기능·연동:: AI 연결 >p:aiconfig | API 키 >p:apikeys | 메일 발송 서버 >p:mailcfg | 외부 연동 >e:integration | 검색 색인 >r:searchIndex | 백업 >p:backup
+    기능·연동:: AI 연결 >p:aiconfig | API 키 >p:apikeys | 메일 발송 서버 >p:mailcfg | 외부 연동 >e:integration | 검색 색인 >r:searchIndex | 백업 >p:backup | 새 버전 설치 >p:update
     감사·비용:: 활동로그 >r:audit | 사용 현황 >r:usage | 내부통제 >e:control | 법적 보존 >e:hold | 지원 접속 >e:support
     고객·구독:: 구독 >e:subscription | 세무사 연결 >e:agent?kind=세무사 | 세무사무소 >e:agent?kind=세무사무소 | BPO 연결 >e:agent?kind=BPO | BPO 고객사 현황 >e:client`) },
 ];
+// What a small company opens in an ordinary month. The rest stays one press away, and search always finds everything.
+const often = Object.entries({
+  accounting: '현황|거래처|금융계좌|카드|은행·카드·홈택스 연결|명세 조회|명세 업로드|전표입력|매입매출전표|전표조회|계정별원장|거래처원장|채권채무 연령분석|합계잔액시산표|고정자산|마감|재무상태표|손익계산서|자금현황|고정비|이체 실행|세무 캘린더|세금계산서|부가세 신고서|원천세',
+  sales: '현황|거래처|잠재고객|영업활동|견적|수주|수금|매출|채권', purchase: '현황|거래처|구매요청|발주|입고검수|매입계산서|지급', production: '현황|품목|BOM·공정|소요계획|생산오더|현장 실적|원가계산|검사 등록|진행현황',
+  logistics: '현황|품목|거래처|창고|출고 요청|출고 전표|입고 요청|입고 전표|재고 현황|재고 실사|재발주 제안', rental: '현황|거래처|자산|요금제|정비 오더|계약|출고·회수|만료·갱신|월 청구|보증금',
+  hr: '현황|근로계약서|인사기록|부서|증명서 발급|근태 관리|연차 관리|휴가 내역|급여대장|급여명세|4대보험 신고|연말정산|퇴직정산', ga: '현황|자산대장|차량|차량 운행일지|소모품|계약관리|보험|공과금|택배·우편',
+  approval: '결재함|새 기안|접수함|문서대장|휴가 캘린더|부재중 위임', work: '할 일|내 업무|내가 맡긴 업무|전체 업무|업무 보고|프로젝트 목록|회사 목표|반복',
+  portal: '홈|시작 안내|공지사항|게시판|기능·업데이트|내 근태|내 연차|내 급여명세|증명서·서류|내 프로필 설정|예약|내 일정|자료실|문서함|계정금고|조직도|앱 다운로드', system: '회사정보|시스템 정책|권한관리|로그인 방식|메일 발송 서버|백업|새 버전 설치|활동로그',
+}).map(([k, v]) => [k, new Set(v.split('|'))]);
+export const OFTEN = Object.fromEntries(often);
 export const COLORS = Object.fromEntries(MODULES.map(m => [m.key, m.color]));
 
 export { POLICIES } from './policies.mjs';

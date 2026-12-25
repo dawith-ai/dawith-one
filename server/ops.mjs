@@ -105,7 +105,7 @@ export function createOps(db, { key, bucket, disk, page, size, secure, remote, o
   }
   const health = res => { let ok = true; try { db.prepare('SELECT count(*) n FROM meta').get(); } catch { ok = false; } json(res, ok ? 200 : 503, { ok, at: new Date().toISOString(), schema: ok ? getMeta(db, 'schema') : undefined, backup: ok ? { ...checked(), companies: undefined } : undefined }); };
   return {
-    run, busy: () => busy,
+    run, busy: () => busy, state: backup,
     // Runs one step of the daily backup; the caller comes back soon when it answers true.
     async step() { if (!bucket || busy) return false; try { return await one(() => backupDue(db, bucket)); } catch (e) { logError(db, e, { job: 'backup' }); return false; } },
     // false: not ours, let the app answer.

@@ -58,21 +58,26 @@ Docker가 없으면 마지막 줄 대신 `npm start`로 켭니다. Node.js 22.13
 
 - 어디에 설치했든 관리자가 시스템의 백업 화면에서 회사 자료를 내려받을 수 있습니다. 한 달에 한 번 이상 받아 다른 곳에 보관하세요.
 - 회사 컴퓨터에 설치하면 DB를 하루에 한 번 자료 폴더의 `backup`에 복사하고 최근 7개를 남깁니다. 자료 폴더는 Node.js로 켰을 때 `data`, Docker에서는 `data` 볼륨입니다. 디스크 고장에 대비해 이 폴더를 통째로 다른 곳에도 복사하세요. 그 안의 `vault.key`를 잃으면 계정금고를 열 수 없습니다.
-- Cloudflare에서는 자동 백업이 꺼져 있습니다. 켜는 방법은 [운영 안내](docs/operate.md#자동-백업cloudflare)에 있습니다.
+- Cloudflare에서는 자동 백업이 꺼져 있습니다. `시스템 > 백업`의 순서대로 켜세요. 저장소(R2)를 만들 때 결제 수단을 등록해야 하고, 무료 용량을 넘으면 요금이 나옵니다. 직접 켜는 방법은 [운영 안내](docs/operate.md#자동-백업cloudflare)에 있습니다.
+- 자동 백업이 없고 30일 넘게 내려받지 않았거나 자동 백업이 멈추면 관리자의 첫 화면에 알림이 뜹니다.
 
 ## 업데이트
 
-업데이트하기 전에 백업을 내려받으세요.
+새 버전이 나오면 관리자의 첫 화면에 알림이 뜹니다. 업데이트하기 전에 백업을 내려받으세요.
 
-- 회사 컴퓨터: `git pull` 뒤 `docker compose up -d --build`, 또는 `npm start`를 다시 실행합니다.
-- Cloudflare: 내 GitHub에 복사된 저장소를 내려받아 아래처럼 새 소스를 덮어쓰고 올리면 다시 배포됩니다. `wrangler.jsonc`는 내 설정이라 그대로 둡니다.
+- **Cloudflare:** `시스템 > 새 버전 설치`에서 버튼으로 바꿉니다. 처음 한 번은 설치할 때 내 GitHub에 복사된 저장소와, 그 저장소에만 쓸 수 있는 토큰을 연결합니다. 새 소스가 저장소에 한 번의 커밋으로 올라가면 Cloudflare가 다시 배포합니다. `wrangler.jsonc`는 바꾸지 않고, 직접 고친 코드는 덮어쓰지만 GitHub의 이전 기록에 남습니다.
+- **회사 컴퓨터:** 설치한 폴더에서 `git pull && docker compose up -d --build`, 또는 `git pull && npm start`를 실행합니다.
+
+0.14.0 이하에는 버튼이 없습니다. Cloudflare에 설치했다면 한 번만 직접 바꾸세요.
 
 ```bash
-git remote add upstream https://github.com/dawith-ai/dawith-one.git   # 처음 한 번만
+git remote add upstream https://github.com/dawith-ai/dawith-one.git
 git fetch upstream
 git checkout upstream/main -- . ':!wrangler.jsonc'
 git commit -m "Update Dawith ONE" && git push
 ```
+
+버전 확인은 하루에 한 번 GitHub의 공개 주소에서 버전 번호만 읽으며 회사 정보를 보내지 않습니다. `시스템 정책`에서 끌 수 있습니다.
 
 ## 설정
 
@@ -152,6 +157,7 @@ PC는 왼쪽에 업무와 메뉴를 늘 띄웁니다. 폭이 1180px 이하면 �
 | `public/sw.js`, `public/device.js` | 오프라인 안내, 공유 받기, 알림, 위치 |
 | `android/` | Android 앱 |
 | `server/mailer.mjs`, `server/smtp.mjs` | 외부 메일 발송. 암호화 연결만 쓰고 실패하면 5번까지 다시 보냅니다 |
+| `server/update.mjs`, `public/care.js` | 새 버전 확인과 설치, 백업 알림 |
 | `server/link.mjs` | 팝빌(은행, 홈택스, 세금계산서 발행)과 CODEF(법인카드) 연결 |
 | `server/imap.mjs`, `server/inbox.mjs` | 외부 메일 받기 |
 | `server/sso.mjs` | 회사 계정 로그인(OIDC)과 사용자 동기화(SCIM) |

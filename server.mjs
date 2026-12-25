@@ -21,7 +21,7 @@ function folder(root) {
 }
 const TYPE = { 'ops.js': 'text/javascript', 'ops.html': 'text/html' }, page = (res, f) => { for (const [k, v] of Object.entries(HEADERS)) res.setHeader(k, v); res.writeHead(200, { 'content-type': TYPE[f] + '; charset=utf-8', 'cache-control': 'no-cache' }); res.end(fs.readFileSync(path.join(import.meta.dirname, 'public', f))); };
 const ops = createOps(db, { key: process.env.OPS_KEY, bucket: process.env.BACKUP_DIR && folder(path.resolve(process.env.BACKUP_DIR)), disk: () => copies().at(-1)?.slice(4, 14), page, size: () => db.prepare('PRAGMA page_count').get().page_count * db.prepare('PRAGMA page_size').get().page_size, secure: process.env.SECURE_COOKIE === '1' });
-const app = createApp(db, { key }), [main] = app.listeners('request'); app.removeAllListeners('request');
+const app = createApp(db, { key, auto: ops.state }), [main] = app.listeners('request'); app.removeAllListeners('request');
 app.on('request', (req, res) => { req.ip = (process.env.TRUST_PROXY === '1' && req.headers['x-forwarded-for']?.split(',').at(-1).trim()) || req.socket.remoteAddress.replace('::ffff:', ''); ops.handle(req, res) || main(req, res); });
 const cycle = async () => { tick(db); try { backup(); } catch (e) { logError(db, e, { job: 'copy' }); } app.flush(); while (await ops.step()); }; cycle(); setInterval(cycle, 6e4).unref();
 app.listen(port, host, () => console.log(`Dawith ONE  http://${host}:${port}`));

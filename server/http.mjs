@@ -27,4 +27,4 @@ function files(res, url) {
   const t = f.startsWith(base + path.sep) && fs.existsSync(f) && fs.statSync(f).isFile() ? f : path.extname(p) ? null : path.join(ROOT, 'public', isSite(p) ? 'site.html' : 'index.html'); if (!t) { res.writeHead(404); return res.end('없는 파일입니다'); }
   res.writeHead(200, { 'content-type': (TYPES[path.extname(t)] || 'application/octet-stream') + '; charset=utf-8', 'cache-control': 'no-cache' }); fs.createReadStream(t).pipe(res);
 }
-export const createApp = (db, { key, fetch, dial: d = dial }) => { const h = createHandler(db, { key, send, files, dial: d, fetch, web: fetch || web }); return Object.assign(http.createServer(h), { flush: h.flush }); };
+export const createApp = (db, { key, fetch, dial: d = dial, auto, host = 'node' }) => { const h = createHandler(db, { key, send, files, dial: d, fetch, web: fetch || web, auto, host }); return Object.assign(http.createServer(h), { flush: h.flush }); };

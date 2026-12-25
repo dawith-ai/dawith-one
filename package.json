@@ -1,6 +1,7 @@
 {
   "name": "dawith-one-erp",
-  "version": "0.14.0",
+  "version": "0.15.0",
+  "news": ["새 버전이 나오면 알려 드리고, Cloudflare 설치본은 버튼으로 바꿉니다.", "자동 백업이 꺼져 있으면 첫 화면에서 알리고 켜는 순서를 안내합니다.", "메뉴를 자주 쓰는 것만 먼저 보여 줍니다. 나머지는 더 보기로 엽니다."],
   "private": true,
   "type": "module",
   "engines": { "node": ">=22.13" },

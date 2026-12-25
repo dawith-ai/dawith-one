@@ -100,6 +100,8 @@ small{font-size:max(12px,.86em)}::placeholder{color:var(--mut);opacity:1}input:p
 .set{border:0;margin:0 0 14px;padding:0}.set legend{padding:0 0 6px;font-weight:600}.set div{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}.set label{display:grid;place-items:center;min-height:46px;padding:4px;border:1px solid var(--line);border-radius:4px;font-weight:600;text-align:center;cursor:pointer}.set label:has(:checked){border:2px solid var(--act);background:var(--acs);color:var(--act)}.set label:has(:focus-visible){outline:2px solid var(--act);outline-offset:2px}.set input{position:absolute;opacity:0;width:1px!important;height:1px!important;min-height:0!important}.ml{display:grid}.ml a,.ml button{display:flex;align-items:center;min-height:44px}
 @media(max-width:820px){input[type=checkbox]{width:24px;height:24px}#view .card:has(>table){overflow-x:auto}}
 .gt .gr{min-height:34px}
+.nt p{display:grid;gap:3px}.nt>div{display:flex;gap:8px;flex:none}.nt.hot{border-color:var(--bad);border-left-width:4px}.ng.am{margin-top:10px;font-weight:400;color:var(--mut);border-top:1px solid var(--line);border-radius:0}
+dialog .chips button{border:1px solid var(--line);border-radius:4px;padding:7px 12px}
 .vf{display:flex;align-items:center;justify-content:space-between;gap:16px;margin-bottom:8px}.vf p{margin:0}@media(max-width:820px){.vf{flex-wrap:wrap}.vf .b{width:100%}}
 .msg aside .note,.ml-l .note{margin:14px 10px}
 

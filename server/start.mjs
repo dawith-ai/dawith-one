@@ -25,10 +25,10 @@ export function createStart(db, { limit, isAdmin, isDemo, session, device, compa
     let L = [phone, push, ...(c.emp ? [punch] : []), { k: 'pin', done: null }];
     if (c.user.role === 'admin') {
       const users = db.prepare('SELECT role FROM users WHERE company=? AND active=1').all(s.co), stockish = on('sales', 'purchase', 'production', 'logistics');
-      L = [{ k: 'company', done: !!company(s.co).bizno }, { k: 'modules', done: has('setup', x => x.user === 'company') }, { k: 'invite', done: users.length > 1 || has('invite') }, ...(on('sales', 'purchase', 'accounting', 'logistics', 'rental') ? [{ k: 'partner', done: has('partner') }] : []), ...(stockish ? [{ k: 'item', done: has('item') }] : []), ...(on('accounting') ? [{ k: 'bank', done: has('bankacct') }] : []), ...(on('accounting') || stockish ? [{ k: 'opening', done: has('journal', j => j.kind === '기초' && j.status === '확정') }] : []),
+      L = [{ k: 'company', done: !!company(s.co).bizno }, { k: 'modules', done: has('setup', x => x.user === 'company' && x.off) }, { k: 'invite', done: users.length > 1 || has('invite') }, ...(on('sales', 'purchase', 'accounting', 'logistics', 'rental') ? [{ k: 'partner', done: has('partner') }] : []), ...(stockish ? [{ k: 'item', done: has('item') }] : []), ...(on('accounting') ? [{ k: 'bank', done: has('bankacct') }] : []), ...(on('accounting') || stockish ? [{ k: 'opening', done: has('journal', j => j.kind === '기초' && j.status === '확정') }] : []),
         on('sales') ? { k: 'order', done: has('quote') || has('order') } : on('accounting') ? { k: 'journal', done: has('journal', j => j.kind !== '기초') } : { k: 'task', done: has('task') }, phone, push, { k: 'admin2', done: users.filter(u => u.role === 'admin').length > 1 }, { k: 'backup', done: !!db.prepare("SELECT 1 FROM audit WHERE company=? AND action='백업 내려받기' LIMIT 1").get(s.co) }];
     }
-    return { admin: c.user.role === 'admin', hide: !!me.hide, off, steps: L.map(x => ({ ...x, done: x.done ?? !!me[x.k], skip: me.skip.includes(x.k) })) };
+    return { admin: c.user.role === 'admin', hide: !!me.hide, off, lite: !!s.all('setup', x => x.user === 'company')[0]?.lite, steps: L.map(x => ({ ...x, done: x.done ?? !!me[x.k], skip: me.skip.includes(x.k) })) };
   };
   // Everything that could still let someone in after the password changed: other sessions, AI links, phone QRs, mailed links.
   const endAccess = (s, id, keep) => { kick(id, keep); for (const t of ['aigrant', 'pair']) for (const r of s.all(t, r => r.user === id)) s.del(r.id); sweep(db, v => v.user === id); };
@@ -42,7 +42,9 @@ export function createStart(db, { limit, isAdmin, isDemo, session, device, compa
   const plain = v => String(v).replace(/[^\p{L}\p{N} ()&-]/gu, ' ').slice(0, 30).trim();
   return {
     checkPw, setPw, endAccess, pending, info, saveInfo, sendVerify,
-    newKey, off: s => s.all('setup', x => x.user === 'company')[0]?.off || [],
+    newKey, off: s => s.all('setup', x => x.user === 'company')[0]?.off || [], lite: s => isDemo(s.co) || !!s.all('setup', x => x.user === 'company')[0]?.lite,
+    // A company made just now is asked once what it does; older ones are left as they are.
+    pick: s => { const r = s.all('setup', x => x.user === 'company')[0]; return !!r?.lite && !r.off; },
     // The company code is optional: the password decides which company, and a tie asks for the code.
     candidates(b) { const email = String(b.email || '').toLowerCase().trim(), code = String(b.code || '').trim(), L = db.prepare("SELECT u.*, c.code FROM users u JOIN companies c ON c.id=u.company WHERE u.email=? AND u.active=1 AND (?='' OR c.code=?) LIMIT 5").all(email, code, code).filter(u => okPw(b.password, u.pw)); return L; },
     find(b) { const L = this.candidates(b);
@@ -52,7 +54,7 @@ export function createStart(db, { limit, isAdmin, isDemo, session, device, compa
       'GET start'(c, b, q, req) { return isDemo(c.s.co) ? { demo: true, off: [], hide: true, steps: [] } : steps(c, req); },
       'POST start'(c, b) {
         const s = c.s, me = mine(s, c.user.id);
-        if (Array.isArray(b.off)) { isAdmin(c); const off = MODULES.map(m => m.key).filter(k => b.off.includes(k) && !CORE.includes(k)), r = mine(s, 'company'); s.upd(r.id, { off }); c.log('system', '쓰는 업무 정하기', off.join(', ') || '모두 사용'); return { msg: '쓰는 업무를 저장했습니다. 언제든 바꿀 수 있습니다' }; }
+        if (Array.isArray(b.off)) { isAdmin(c); const off = MODULES.map(m => m.key).filter(k => b.off.includes(k) && !CORE.includes(k)), r = mine(s, 'company'); s.upd(r.id, { off, lite: b.lite === undefined ? r.lite : !!b.lite }); c.log('system', '쓰는 업무 정하기', off.join(', ') || '모두 사용'); return { msg: '쓰는 업무를 저장했습니다. 언제든 바꿀 수 있습니다' }; }
         if (b.skip) s.upd(me.id, { skip: b.undo ? me.skip.filter(k => k !== b.skip) : [...new Set([...me.skip, String(b.skip).slice(0, 20)])] }); if ('hide' in b) s.upd(me.id, { hide: !!b.hide }); if (b.done === 'pin') s.upd(me.id, { pin: true }); return { ok: 1 };
       },
       'POST invites'(c, b) {
