@@ -2,7 +2,7 @@
 // that knows only which e-mail address belongs to which company code. Every other company lives in an object named after its code.
 // Node keeps all companies in one file and does not use this module.
 import { createHash, createHmac, timingSafeEqual } from 'node:crypto'; import { gunzipSync } from 'node:zlib';
-import { SCHEMA, Fail, fail, sha } from './db.mjs'; import { createHandler, okPw, HEADERS } from './app.mjs'; import { snapshot, insert, budget, bytes, CHUNK } from './backup.mjs'; import { createOps, getMeta, setMeta, migrate, logError } from './ops.mjs'; import { seedDemo } from './seed.mjs'; import { tick } from './jobs.mjs';
+import { SCHEMA, Fail, fail, sha } from './db.mjs'; import { createHandler, okPwLater, HEADERS } from './app.mjs'; import { snapshot, insert, budget, bytes, CHUNK } from './backup.mjs'; import { createOps, getMeta, setMeta, migrate, logError } from './ops.mjs'; import { seedDemo } from './seed.mjs'; import { tick } from './jobs.mjs';
 
 // ── addressing ── a token says which company it is for; the mark cannot be made without the key, so nobody can open objects at will.
 const mac = (key, code) => createHmac('sha256', key).update('home:' + code).digest('hex').slice(0, 12), same = (a, b) => timingSafeEqual(Buffer.from(sha(a)), Buffer.from(sha(b)));
@@ -69,7 +69,7 @@ export function createHome(db, { key, main, home, send, dial, dialDb = dial, fet
     part(i, blob) { run('INSERT OR REPLACE INTO parts VALUES(?,?)', i, new Uint8Array(blob)); },
     finish(co, n, extra, vapid) { if (self().live) fail('이미 전용 DB를 쓰는 회사입니다'); const L = all('SELECT part,blob FROM parts ORDER BY part'), m = []; for (const r of L) (m[Math.floor(r.part / 1000)] ??= []).push(Buffer.from(r.blob)); if (m.length !== n) fail('자료 조각이 모자랍니다'); db.tx(() => { unpack(db, co, m.map(x => Buffer.concat(x)), extra); if (vapid) run("INSERT OR REPLACE INTO meta VALUES('vapid',?)", vapid); run('DELETE FROM parts'); }); return pack(db, co).digest; },
     open() { live(); },
-    knows(b) { return all('SELECT pw FROM users WHERE email=? AND active=1', b.email).some(u => okPw(b.password, u.pw)); },
+    async knows(b) { return (await Promise.all(all('SELECT pw FROM users WHERE email=? AND active=1', b.email).map(u => okPwLater(b.password, u.pw)))).some(Boolean); },
     async ops(name, b) { if (name === 'restore') { live(); } const r = await ops.run(name, b); await sync(); return r; },
   };
 
@@ -83,8 +83,8 @@ export function createHome(db, { key, main, home, send, dial, dialDb = dial, fet
     if (p === 'recover') { const r = await local(again()); if (r.status === 401) for (const c of H) { const x = await home(c).fetch(again()); if (x.ok || x.status === 400) return x; } return r; }
     if (!H.length) return local(again());
     // Counted here for all companies together, so that trying one address in many companies gains nothing.
-    const wrong = handler.guess(email, ip), here = handler.knows({ email, code, password: b.password }), yes = (await Promise.all(H.map(async c => await home(c).knows({ email, password: String(b.password || '') }) && c))).filter(Boolean);
-    if (yes.length + here > 1) fail('이 이메일로 가입한 회사가 여러 곳입니다. 회사코드를 적으세요', 409); if (!yes.length && !here) { wrong(); fail('이메일과 비밀번호를 확인하세요. 회사코드를 적었다면 그것도 확인하세요', 401); }
+    const right = handler.guess(email, ip), here = await handler.knows({ email, code, password: b.password }), yes = (await Promise.all(H.map(async c => await home(c).knows({ email, password: String(b.password || '') }) && c))).filter(Boolean);
+    if (yes.length || here) right(); if (yes.length + here > 1) fail('이 이메일로 가입한 회사가 여러 곳입니다. 회사코드를 적으세요', 409); if (!yes.length && !here) fail('이메일과 비밀번호를 확인하세요. 회사코드를 적었다면 그것도 확인하세요', 401);
     return yes.length ? home(yes[0]).fetch(again({ ...b, code: yes[0] })) : local(again());
   }
   // A backup that started before the switch would save the emptied company over the good copy, so the two never run together.

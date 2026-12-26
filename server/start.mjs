@@ -16,7 +16,7 @@ export const mintToken = (db, kind, v, ms) => { sweep(db); const t = mint(db, 32
 const readToken = (db, kind, t) => { const r = db.prepare('SELECT value FROM meta WHERE key=?').get(`tok:${kind}:${sha(String(t || ''))}`), v = r && JSON.parse(r.value); return v?.exp > Date.now() ? v : null; };
 const RESET = 30 * 6e4, VERIFY = 3 * 864e5;
 
-export function createStart(db, { limit, isAdmin, isDemo, session, device, company, okPw, hashPw, kick, mail, mailOn }) {
+export function createStart(db, { limit, isAdmin, isDemo, session, device, company, okPw, okPwLater, hashPw, kick, mail, mailOn }) {
   const mine = (s, user) => s.all('setup', x => x.user === user)[0] || s.ins('setup', { user, skip: [] }), clean = k => String(k || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
   // Someone who knows this key and the e-mail address can choose a new password, so only its hash is kept.
   const newKey = (s, user) => { for (const r of s.all('recovery', r => r.user === user)) s.del(r.id); const k = [...randomBytes(16)].map(b => A[b % 32]).join(''); s.ins('recovery', { user, hash: sha(k) }); return k.match(/.{4}/g).join('-'); };
@@ -47,8 +47,8 @@ export function createStart(db, { limit, isAdmin, isDemo, session, device, compa
     // A company made just now is asked once what it does; older ones are left as they are.
     pick: s => { const r = s.all('setup', x => x.user === 'company')[0]; return !!r?.lite && !r.off; },
     // The company code is optional: the password decides which company, and a tie asks for the code.
-    candidates(b) { const email = String(b.email || '').toLowerCase().trim(), code = String(b.code || '').trim(), L = db.prepare("SELECT u.*, c.code FROM users u JOIN companies c ON c.id=u.company WHERE u.email=? AND u.active=1 AND (?='' OR c.code=?) LIMIT 5").all(email, code, code).filter(u => okPw(b.password, u.pw)); return L; },
-    find(b) { const L = this.candidates(b);
+    async candidates(b) { const email = String(b.email || '').toLowerCase().trim(), code = String(b.code || '').trim(), L = db.prepare("SELECT u.*, c.code FROM users u JOIN companies c ON c.id=u.company WHERE u.email=? AND u.active=1 AND (?='' OR c.code=?) LIMIT 5").all(email, code, code), ok = await Promise.all(L.map(u => okPwLater(b.password, u.pw))); return L.filter((u, i) => ok[i]); },
+    async find(b) { const L = await this.candidates(b);
       if (L.length > 1) fail('이 이메일로 가입한 회사가 여러 곳입니다. 회사코드를 적으세요', 409); return L[0] || fail('이메일과 비밀번호를 확인하세요. 회사코드를 적었다면 그것도 확인하세요', 401);
     },
     api: {

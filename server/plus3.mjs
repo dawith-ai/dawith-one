@@ -1,17 +1,17 @@
 // Commands added in 0.18 for people, general affairs and approvals. They join the command table of domain.mjs.
 import { today, addDays, addMonths, dayDiff, fail } from './db.mjs'; import { post, reverse, won } from './ledger.mjs';
-import { CMD, FREE, AUTO, MONTH, monthEnd, attOpen, dayOff, openDays, hoursOf, leaveState, notify, roleNotify } from './domain.mjs'; import { monthHours } from '../shared/tax.mjs';
+import { CMD, FREE, AUTO, MONTH, monthEnd, attOpen, dayOff, isLate, openDays, hoursOf, leaveState, notify, roleNotify } from './domain.mjs'; import { monthHours } from '../shared/tax.mjs';
 const sumBy = (a, f) => a.reduce((x, y) => x + (Number(f(y)) || 0), 0), isDay = d => /^\d{4}-\d\d-\d\d$/.test(d) && !Number.isNaN(Date.parse(d)) && new Date(Date.parse(d)).toISOString().startsWith(d);
 const days = text => { const L = [...new Set(String(text || '').split(/[,\n]/).map(x => x.trim()).filter(Boolean))].sort(); if (!L.length || !L.every(isDay)) fail('날짜를 2026-03-02처럼 쉼표로 나누어 적으세요'); return L; };
 
 // One reading of a card or finger device: the earliest of a day is the start, the latest is the end.
 function punchPut(s, e, d) {
-  const at = x => s.by('attend', 'employee', e.id).find(a => a.date === x), late = g => { const m = t => +t.slice(0, 2) * 60 + +t.slice(3); return g?.in && m(d.time) > m(g.in) + (g.grace || 0); }; let a = at(d.date);
+  const at = x => s.by('attend', 'employee', e.id).find(a => a.date === x); let a = at(d.date);
   if (d.kind !== '출근' && !a?.in && s.policy('hr', 'nightHours')) { const y = at(addDays(d.date, -1)); if (y?.in && !y.out && (Date.parse(`${d.date}T${d.time}Z`) - Date.parse(`${y.date}T${y.in}Z`)) / 36e5 <= s.policy('hr', 'nightHours')) a = y; }
-  attOpen(s, a?.date || d.date); if (!a) return s.ins('attend', { date: d.date, employee: e.id, ...(d.kind === '퇴근' ? { out: d.time } : { in: d.time }), kind: d.kind !== '퇴근' && late(s.get(e.group, 'workgroup')) ? '지각' : '정상', note: '기기 기록' });
+  attOpen(s, a?.date || d.date); if (!a) return s.ins('attend', { date: d.date, employee: e.id, ...(d.kind === '퇴근' ? { out: d.time } : { in: d.time }), kind: d.kind !== '퇴근' && isLate(s, e, d.date, d.time) ? '지각' : '정상', note: '기기 기록' });
   if (a.date !== d.date) return s.upd(a.id, { out: d.time }); const v = {}, first = !a.in || d.time < a.in, last = !a.out || d.time > a.out;
   if (d.kind === '출근') { if (first) v.in = d.time; } else if (d.kind === '퇴근') { if (last) v.out = d.time; } else if (first) { v.in = d.time; if (a.in && !a.out) v.out = a.in; } else if (last && d.time !== a.in) v.out = d.time;
-  if (Object.keys(v).length) s.upd(a.id, v);
+  if (v.in && ['정상', '지각'].includes(a.kind)) v.kind = isLate(s, e, d.date, v.in) ? '지각' : '정상'; if (Object.keys(v).length) s.upd(a.id, v);
 }
 const rule = (s, d) => { const L = s.all('welfarerule', r => r.kind === d.kind && (!r.rel || r.rel === d.rel)); return L.find(r => r.rel) || L[0]; };
 
