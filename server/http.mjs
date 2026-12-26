@@ -1,4 +1,4 @@
-import http from 'node:http'; import https from 'node:https'; import fs from 'node:fs'; import path from 'node:path'; import dns from 'node:dns/promises'; import net from 'node:net'; import tls from 'node:tls'; import { Duplex } from 'node:stream';
+import http from 'node:http'; import https from 'node:https'; import fs from 'node:fs'; import path from 'node:path'; import dns from 'node:dns/promises'; import net from 'node:net'; import tls from 'node:tls'; import zlib from 'node:zlib'; import { Duplex } from 'node:stream';
 import { createHandler, TYPES } from './app.mjs'; import { nodeDial } from '../shared/dbpull.mjs';
 const ROOT = path.resolve(import.meta.dirname, '..');
 export const isSite = p => /^\/(intro|install|guide|pricing|tools|legal|developers)(\/|$)/.test(p);
@@ -27,9 +27,20 @@ export const dialDb = Object.assign(async ({ host, port }) => {
   let address; try { const L = await dns.lookup(host, { all: true }); address = (L.find(a => a.family === 4) || L[0]).address; } catch { throw new Error('그런 주소가 없습니다'); } const near = PRIVATE(address); if (near && process.env.DB_PRIVATE !== '1') throw new Error('회사 안의 DB 주소입니다. 회사 컴퓨터에서 읽어 오기를 고르거나, 이 서버에 DB_PRIVATE=1을 넣고 다시 시작하세요');
   return nodeDial(net, tls, { Duplex }, { address, trust: near && !process.env.DB_CA, ca: process.env.DB_CA && fs.readFileSync(process.env.DB_CA) })({ host, port });
 }, { mssql: true });
+// Cloudflare compresses by itself; a company's own server does it here. A long answer is held back until it is packed, off the main thread.
+const TEXT = /^(application\/json|text\/(html|css|javascript)|image\/svg|application\/manifest)/, gz = req => /\bgzip\b/.test(req.headers['accept-encoding'] || '');
+function slim(req, res) {
+  if (!gz(req)) return; const head = res.writeHead, end = res.end;
+  res.writeHead = function (code, h = {}) { if (code !== 200 || h.etag || !/^application\/json/.test(h['content-type'] || '')) return head.call(res, code, h);
+    Object.defineProperty(res, 'headersSent', { value: true, configurable: true });
+    res.end = body => { res.end = end; if (typeof body !== 'string' || body.length < 2000) { head.call(res, code, h); return end.call(res, body); }
+      res.end = () => res; zlib.gzip(body, { level: 5 }, (e, b) => { res.end = end; if (res.destroyed) return; head.call(res, code, e ? h : { ...h, 'content-encoding': 'gzip', vary: 'accept-encoding', 'content-length': b.length }); end.call(res, e ? body : b); }); return res; }; return res; };
+}
 function files(res, url) {
   const p = url.pathname, shared = p.startsWith('/shared/'), f = path.join(ROOT, shared ? '' : 'public', p), base = path.join(ROOT, shared ? 'shared' : 'public');
   const t = f.startsWith(base + path.sep) && fs.existsSync(f) && fs.statSync(f).isFile() ? f : path.extname(p) ? null : path.join(ROOT, 'public', isSite(p) ? 'site.html' : 'index.html'); if (!t) { res.writeHead(404); return res.end('없는 파일입니다'); }
-  res.writeHead(200, { 'content-type': (TYPES[path.extname(t)] || 'application/octet-stream') + '; charset=utf-8', 'cache-control': 'no-cache' }); fs.createReadStream(t).pipe(res);
+  const type = TYPES[path.extname(t)] || 'application/octet-stream', st = fs.statSync(t), pack = gz(res.req) && TEXT.test(type), tag = `"${st.size.toString(36)}-${Math.round(st.mtimeMs).toString(36)}${pack ? '-g' : ''}"`, h = { 'cache-control': 'no-cache', etag: tag, vary: 'accept-encoding' };
+  if (res.req.headers['if-none-match'] === tag) { res.writeHead(304, h); return res.end(); }
+  res.writeHead(200, { ...h, 'content-type': type + '; charset=utf-8', ...(pack && { 'content-encoding': 'gzip' }) }); const from = fs.createReadStream(t); pack ? from.pipe(zlib.createGzip()).pipe(res) : from.pipe(res);
 }
-export const createApp = (db, { key, fetch, dial: d = dial, dialDb: dd = dialDb, auto, host = 'node' }) => { const h = createHandler(db, { key, send, files, dial: d, dialDb: dd, fetch, web: fetch || web, auto, host }); return Object.assign(http.createServer(h), { flush: h.flush }); };
+export const createApp = (db, { key, fetch, dial: d = dial, dialDb: dd = dialDb, auto, host = 'node' }) => { const h = createHandler(db, { key, send, files, dial: d, dialDb: dd, fetch, web: fetch || web, auto, host }); return Object.assign(http.createServer((req, res) => { slim(req, res); return h(req, res); }), { flush: h.flush }); };

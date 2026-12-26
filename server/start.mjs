@@ -70,8 +70,8 @@ export function createStart(db, { limit, isAdmin, isDemo, session, device, compa
       'POST pair'(c) { const s = c.s; for (const r of s.all('pair', r => r.user === c.user.id || r.exp < Date.now())) s.del(r.id); const t = mint(db, 24); s.ins('pair', { user: c.user.id, hash: sha(t), exp: Date.now() + 3 * 6e4 }); c.log('system', '휴대폰 연결 QR', c.user.email); return { token: t, sec: 180 }; },
       'GET pair'(c) { return { waiting: c.s.all('pair', r => r.user === c.user.id && r.exp > Date.now()).length > 0 }; },
       'POST pairuse'(c, b, q, req) {
-        limit('pair:' + req.ip, 20, 6e5); const r = db.prepare("SELECT id,company FROM records WHERE type='pair' AND json_extract(data,'$.hash')=?").get(sha(String(b.token || ''))), s0 = r && new Store(db, r.company), p = s0 && s0.get(r.id), u = p && p.exp > Date.now() && db.prepare('SELECT * FROM users WHERE id=? AND company=? AND active=1').get(p.user, r.company);
-        if (!u) fail('QR이 만료됐거나 이미 쓴 것입니다. PC에서 QR을 새로 띄우세요', 404); if (b.look) return { company: company(u.company).name, person: u.name };
+        limit('pair:' + req.ip, 20, 6e5, true); const r = db.prepare("SELECT id,company FROM records WHERE type='pair' AND json_extract(data,'$.hash')=?").get(sha(String(b.token || ''))), s0 = r && new Store(db, r.company), p = s0 && s0.get(r.id), u = p && p.exp > Date.now() && db.prepare('SELECT * FROM users WHERE id=? AND company=? AND active=1').get(p.user, r.company);
+        if (!u) limit('pair:' + req.ip, 20, 6e5), fail('QR이 만료됐거나 이미 쓴 것입니다. PC에서 QR을 새로 띄우세요', 404); if (b.look) return { company: company(u.company).name, person: u.name };
         const s = new Store(db, u.company, u); return s.tx(() => { s.del(p.id); s.upd(mine(s, u.id).id, { phone: true }); const dev = device(s, u, req, false); if (!dev.ok) return { device: dev.state, _dev: dev.token }; s.audit('system', '휴대폰 연결', u.email); return { _cookie: session(u), _dev: dev.token, ok: 1 }; });
       },
       'POST recovery'(c, b) { if (isDemo(c.s.co)) fail('체험 회사에서는 만들 수 없습니다', 403); limit('pw:' + c.user.id, 8, 6e5); if (!okPw(b.password, db.prepare('SELECT pw FROM users WHERE id=?').get(c.user.id).pw)) fail('비밀번호가 다릅니다'); c.log('system', '복구 코드 발급', c.user.email); return { key: newKey(c.s, c.user.id) }; },
@@ -88,11 +88,11 @@ export function createStart(db, { limit, isAdmin, isDemo, session, device, compa
         return { msg: '가입한 이메일이라면 비밀번호를 다시 정하는 메일을 보냈습니다. 몇 분 안에 오지 않으면 스팸함을 확인하세요' };
       },
       'POST reset'(c, b, q, req) {
-        limit('reset:' + req.ip, 20, 36e5); const v = readToken(db, 'reset', b.token), u = v && db.prepare('SELECT * FROM users WHERE id=? AND active=1').get(v.user); if (!u) fail('쓸 수 없는 링크입니다. 비밀번호 찾기를 다시 요청하세요', 404); const co = company(u.company); if (b.look) return { company: co.name, code: co.code, email: u.email };
+        limit('reset:' + req.ip, 20, 36e5, true); const v = readToken(db, 'reset', b.token), u = v && db.prepare('SELECT * FROM users WHERE id=? AND active=1').get(v.user); if (!u) limit('reset:' + req.ip, 20, 36e5), fail('쓸 수 없는 링크입니다. 비밀번호 찾기를 다시 요청하세요', 404); const co = company(u.company); if (b.look) return { company: co.name, code: co.code, email: u.email };
         const s = new Store(db, u.company, u); checkPw(b.password, u.email, s.policy('login', 'minPassword')); return s.tx(() => { setPw(s, u.id, b.password); verified(u.company, u.email); s.audit('system', '메일로 비밀번호 변경', u.email); return { code: co.code, msg: '비밀번호를 바꿨습니다. 새 비밀번호로 로그인하세요' }; });
       },
       'POST verify'(c, b, q, req) {
-        limit('verify:' + req.ip, 20, 36e5); const v = readToken(db, 'verify', b.token), co = v && db.prepare('SELECT id,name FROM companies WHERE id=?').get(v.company); if (!co) fail('쓸 수 없는 링크입니다. 로그인한 뒤 확인 메일을 다시 받으세요', 404);
+        limit('verify:' + req.ip, 20, 36e5, true); const v = readToken(db, 'verify', b.token), co = v && db.prepare('SELECT id,name FROM companies WHERE id=?').get(v.company); if (!co) limit('verify:' + req.ip, 20, 36e5), fail('쓸 수 없는 링크입니다. 로그인한 뒤 확인 메일을 다시 받으세요', 404);
         return db.tx(() => { verified(co.id, v.email); sweep(db, x => x.company === co.id); new Store(db, co.id).audit('system', '가입 이메일 확인', v.email); return { company: co.name, msg: '이메일을 확인했습니다' }; });
       },
       'POST verifymail'(c) { isAdmin(c); if (!mailOn()) fail('확인 메일을 보내는 기능이 아직 설정되지 않았습니다', 503); const to = pending(c.s.co); if (!to) return { msg: '이미 확인한 회사입니다' }; limit('verifymail:' + c.s.co, 3, 36e5); c.after = () => sendVerify(c.s.co, to); return { msg: `${to}(으)로 확인 메일을 보냈습니다` }; },

@@ -1,5 +1,5 @@
 import { $, $$, esc, S, api, quietly, toast, guard, icon, badge, modal, ask, fields, input, bindForm, read, table, chart, fmt, n0, refName, quick, when, more, dots, nb, book } from './ui.js'; import { step, presets } from '/shared/period.mjs'; import { holiday } from '/shared/holiday.mjs';
-import { E, PARAMS, BASIC, parseField, customFields } from '/shared/schema.mjs'; import { MODULES, OFTEN, viewOf } from '/shared/menu.mjs'; import { PAGES } from './pages.js'; import { login, mailLink } from './login.js'; import { consent } from './consent.js'; import { startCard, firstPick } from './start.js'; import { notices } from './care.js'; import { startWorker, pushOff, startGuards, place } from './device.js'; import { rich } from '/shared/rich.mjs'; import { formatter } from '/shared/talk.mjs'; import { qrSvg } from '/shared/qr.mjs'; import { link, printLabels } from './tools.js'; import { screen } from './ux.js';
+import { E, PARAMS, BASIC, parseField, customFields } from '/shared/schema.mjs'; import { MODULES, OFTEN, viewOf } from '/shared/menu.mjs'; import { PAGES } from './pages.js'; import { login, mailLink } from './login.js'; import { consent } from './consent.js'; import { startCard, firstPick } from './start.js'; import { notices } from './care.js'; import { startWorker, pushOff, startGuards, place } from './device.js'; import { rich } from '/shared/rich.mjs'; import { formatter } from '/shared/talk.mjs'; import { VERSION } from '/shared/version.mjs'; import { qrSvg } from '/shared/qr.mjs'; import { link, printLabels } from './tools.js'; import { screen } from './ux.js';
 
 export const go = (u, replace) => { history[replace ? 'replaceState' : 'pushState']({}, '', '/' + u.replace(/^\//, '')); return route(); };
 export const reload = () => route(true);
@@ -14,7 +14,8 @@ const again = () => { due = hands() ? setTimeout(again, 1000) : 0; if (!due) { l
 const fresh = k => { dispatchEvent(new CustomEvent('fresh', { detail: k })); if (!due && shows(k)) due = setTimeout(again, Math.max(300, last + 3000 - Date.now())); };
 const mod = k => MODULES.find(m => m.key === k), allowed = () => MODULES.filter(m => S.me.levels[m.key] > 0 && !S.me.off.includes(m.key));
 export const refreshRefs = async () => { S.refs = await api('refs'); };
-export async function refreshMe() { const had = S.me?.notifs, me = S.me = await api('me'); badges(); if (had) for (const n of me.notifs) if (n.status === '새' && !had.some(x => x.id === n.id)) fresh(String(n.link || '').split('/')[0]); }
+let stale; // the server was updated while this page was open
+export async function refreshMe() { const had = S.me?.notifs, me = S.me = await api('me'); badges(); if (me.ver && me.ver !== VERSION && !stale) { stale = true; toast('새 버전이 나왔습니다', 0, [['새로 열기', () => location.reload()]]); } if (had) for (const n of me.notifs) if (n.status === '새' && !had.some(x => x.id === n.id)) fresh(String(n.link || '').split('/')[0]); }
 let soon; const lookSoon = () => { soon ??= setTimeout(() => { soon = null; refreshMe().catch(() => {}); }, 120); };
 const badges = () => { const c = $('#bC'), a = $('#bA'), n = $('#bN'); if (!c) return; const set = (e, v) => { for (const x of [e, ...$$('[data-n=' + e.id + ']')]) { x.textContent = v > 99 ? '99+' : v; x.hidden = !v; } }; set(c, S.me.unread); set(a, S.me.waiting); set(n, S.me.notifs.filter(x => x.status === '새').length); };
 

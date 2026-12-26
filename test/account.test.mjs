@@ -64,3 +64,20 @@ test('staff do not see webhook addresses or the sign-in, network and system poli
   const L = await u.ok('e/integration'); assert.equal(L.rows[0].name, '알림'); for (const x of [L, await u.ok('e/integration/' + id), await u.ok('search?q=' + encodeURIComponent('알림'))]) assert.ok(!/SECRET-TOKEN|hooks\.example/.test(JSON.stringify(x))); assert.equal((await c.ok('e/integration')).rows[0].url, url);
   await c.ok('policy', { module: 'login', values: { lockMin: 5 } }); const p = await u.ok('policy'), a = await c.ok('policy'); assert.deepEqual(Object.keys(p.login).sort(), ['idleMin', 'lockMin', 'lockMust', 'minPassword', 'watermark']); assert.equal(p.login.lockMin, 5); assert.deepEqual(p.network, {}); assert.deepEqual(Object.keys(p.system).sort(), ['aiLink', 'calLink', 'uxCount', 'zone']); assert.deepEqual(p.sales, a.sales); assert.ok('allowIps' in a.network && 'sessionHours' in a.login && 'fourEyes' in a.system);
 });
+test('a whole office behind one address can join and sign in; only wrong tries are counted', async () => {
+  const o = await start(false), c = o.client(); try {
+    const { code } = await c.ok('register', { name: '서른상사', person: '김대표', email: 'boss30@example.com', password: PW });
+    for (let i = 0; i < 24; i++) { const { token } = await c.ok('invite', {}), n = o.client(); await n.ok('join', { token, look: 1 }); await n.ok('join', { token, name: '직원' + i, email: `m${i}@example.com`, password: PW }); }
+    for (let i = 0; i < 12; i++) await o.client().ok('login', { code, email: 'm0@example.com', password: PW });
+    for (let i = 0; i < 25; i++) { const { token } = await c.ok('pair', {}), n = o.client(); await n.ok('pairuse', { token, look: 1 }); await n.ok('pairuse', { token }); }
+    for (let i = 0; i < 20; i++) assert.equal((await o.client()('join', { token: 'wrong' + i }))._status, 404); assert.equal((await o.client()('join', { token: 'wrong' }))._status, 429);
+    for (let i = 0; i < 8; i++) assert.equal((await o.client()('login', { code, email: 'm1@example.com', password: 'not-this-one' }))._status, 401); assert.equal((await o.client()('login', { code, email: 'm1@example.com', password: PW }))._status, 429);
+  } finally { o.stop(); }
+});
+test('sign-in rules refuse values that would shut everyone out', async () => {
+  const o = await start(false), c = o.client(); try {
+    await c.ok('register', { name: '규칙상사', person: '김대표', email: 'rule@example.com', password: PW });
+    for (const v of [{ minPassword: 1000 }, { minPassword: 4 }, { minPassword: 8.5 }, { sessionHours: '' }, { sessionHours: 721 }, { idleMin: 1e9 }, { lockMin: 2000 }]) assert.equal((await c('policy', { module: 'login', values: v }))._status, 400, JSON.stringify(v));
+    await c.ok('policy', { module: 'login', values: { minPassword: 10, sessionHours: 1.5, idleMin: 30 } }); assert.equal((await c('policy', { module: 'system', values: { auditYears: 1.5 } }))._status, 400);
+  } finally { o.stop(); }
+});

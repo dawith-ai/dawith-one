@@ -17,7 +17,7 @@ test('business sites split the books and add up to the whole', async () => {
     const { id: tid } = await all.ok('e/trade', { ...trade, corp: id }); assert.equal((await all.ok('e/trade/' + tid)).corp, id);
     const as = async corp => { const c = s.client({ 'x-corp': corp }); await c.ok('demo', {}); return c; }, br = await as(id), hq = await as('main');
     assert.deepEqual((await br.ok('e/trade')).rows.map(r => r.id), [tid]); assert.ok(!(await hq.ok('e/trade')).rows.some(r => r.id === tid));
-    const [w, b, h] = [await kpi(all), await kpi(br), await kpi(hq)]; assert.deepEqual(h, before); w.forEach((v, i) => assert.equal(v, b[i] + h[i], `kpi ${i}`));
+    assert.ok(!JSON.stringify(await br.ok('r/salesCoach')).includes('단계인데 견적서가 없습니다'), 'a quote of the head office is known to a branch'); const [w, b, h] = [await kpi(all), await kpi(br), await kpi(hq)]; assert.deepEqual(h, before); w.forEach((v, i) => assert.equal(v, b[i] + h[i], `kpi ${i}`));
     assert.match((await all('cmd/depreciate', { month: me.today.slice(0, 7) })).error, /사업자를 고른/); assert.match((await s.client({ 'x-corp': sub.id })('demo', {}), await (async () => { const c = s.client({ 'x-corp': sub.id }); await c.ok('demo', {}); return c('e/trade'); })()).error, /다시 고르세요/);
     const { id: t2 } = await br.ok('e/trade', { ...trade, name: '머리말로 지정' }); assert.equal((await br.ok('e/trade/' + t2)).corp, id);
   } finally { s.stop(); }

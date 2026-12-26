@@ -1,4 +1,4 @@
-import test from 'node:test'; import assert from 'node:assert/strict'; import fs from 'node:fs'; import { randomBytes } from 'node:crypto';
+import test from 'node:test'; import assert from 'node:assert/strict'; import fs from 'node:fs'; import http from 'node:http'; import { gunzipSync } from 'node:zlib'; import { randomBytes } from 'node:crypto';
 import { openDb } from '../server/sqlite.mjs'; import { createApp } from '../server/http.mjs'; import { start } from './util.mjs'; import { today } from '../server/db.mjs';
 const PW = 'long-enough-1', reg = c => c.ok('register', { name: '앱상사', person: '김앱', email: 'a@example.com', password: PW }), pub = f => fs.readFileSync(new URL('../public/' + f, import.meta.url));
 test('push wakes the right device with a valid signature and no business text', async () => {
@@ -28,4 +28,12 @@ test('install files are served and agree with each other', async () => {
     if (fs.existsSync(new URL('../public/dawith-one.apk', import.meta.url))) { assert.equal((await fetch(B + '/dawith-one.apk')).status, 200); const link = await (await fetch(B + '/.well-known/assetlinks.json')).json(), xml = fs.readFileSync(new URL('../android/AndroidManifest.xml', import.meta.url), 'utf8'); assert.equal(link[0].target.package_name, xml.match(/package="([^"]+)"/)[1]); assert.match(link[0].target.sha256_cert_fingerprints[0], /^([0-9A-F]{2}:){31}[0-9A-F]{2}$/); }
     const cuts = fs.readFileSync(new URL('../android/res/xml/shortcuts.xml', import.meta.url), 'utf8'); for (const x of m.shortcuts.slice(0, 4)) assert.ok(decodeURIComponent(cuts).replaceAll('&amp;', '&').includes(x.url), x.url);
   } finally { srv.closeAllConnections(); srv.close(); db.close(); }
+});
+test('own server: long answers and files are packed, unchanged files are not sent again', async () => {
+  const s = await start(true); try {
+    const k = (await fetch(s.base + '/api/demo', { method: 'POST', headers: { 'x-app': '1', 'content-type': 'application/json' }, body: '{}' })).headers.get('set-cookie').split(';')[0], raw = (p, h = {}) => new Promise(ok => http.get(s.base + p, { headers: { cookie: k, 'x-app': '1', ...h } }, r => { const L = []; r.on('data', d => L.push(d)); r.on('end', () => ok({ code: r.statusCode, h: r.headers, b: Buffer.concat(L) })); })), G = { 'accept-encoding': 'gzip' };
+    for (const p of ['/api/e/journal', '/app.webmanifest', ...(fs.existsSync(new URL('../public/.well-known/assetlinks.json', import.meta.url)) ? ['/.well-known/assetlinks.json'] : []), '/app.js', '/shared/schema.mjs', '/']) { const a = await raw(p), b = await raw(p, G); assert.equal(a.h['content-encoding'], undefined); assert.equal(b.h['content-encoding'], 'gzip'); assert.ok(b.b.length < a.b.length, p); assert.equal(b.h['x-content-type-options'], 'nosniff'); assert.equal(gunzipSync(b.b).length, a.b.length); }
+    const a = await raw('/app.js', G), b = await raw('/app.js', { ...G, 'if-none-match': a.h.etag }); assert.equal(b.code, 304); assert.equal(b.b.length, 0); assert.equal((await raw('/app.js', { 'if-none-match': a.h.etag })).code, 200);
+    assert.equal((await raw('/api/e/none', G)).code, 404); assert.equal((await raw('/icons/192.png', G)).h['content-encoding'], undefined);
+  } finally { s.stop(); }
 });
