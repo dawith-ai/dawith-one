@@ -1,4 +1,5 @@
 // The page of a person invited to one chat room without an account. The key stays in this tab only.
+import { formatter } from '/shared/talk.mjs';
 const $ = (s, r = document) => r.querySelector(s), esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]), M = $('#main');
 addEventListener('hashchange', () => location.hash.length > 20 && location.reload());
 if (location.hash.length > 20) { sessionStorage.guest = location.hash.slice(1); history.replaceState({}, '', location.pathname); }
@@ -12,12 +13,12 @@ function door() {
   f.onsubmit = safe(async e => { e.preventDefault(); const r = await post({ code: $('#gc').value }); if (r.bad) return say(r.bad); sessionStorage.gdev = r.dev; M.innerHTML = ''; begin(); });
 }
 const end = t => { clearInterval(timer); M.innerHTML = `<section class="card pad"><h1>대화를 열 수 없습니다</h1><p>${esc(t)}</p></section>`; };
-const at = t => new Date(t).toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: 'numeric', minute: '2-digit' }), link = t => esc(t).replace(/https?:\/\/[^\s<]+/g, u => `<a href="${u}" target="_blank" rel="noopener noreferrer">${u}</a>`);
+const at = t => new Date(t).toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: 'numeric', minute: '2-digit' }), link = formatter();
 let timer, was = '';
 async function load() {
   const v = await (await call('')).json(), s = JSON.stringify(v.list); if (s === was) return; const box = $('.gtalk'), low = !box || box.scrollHeight - box.scrollTop - box.clientHeight < 80; was = s;
   if (!box) { document.title = v.room; M.innerHTML = `<header><b>${esc(v.room)}</b><small>${esc(v.company)} · ${esc(v.me)}님 · ${esc(v.until)}까지</small></header><div class="gtalk" role="log" aria-label="대화"></div><form><label class="b" title="파일">파일<input type="file" class="sr"></label><textarea rows="1" maxlength="5000" placeholder="메시지 쓰기" aria-label="메시지 쓰기"></textarea><button class="b p">보내기</button></form>`; bind(); }
-  $('.gtalk').innerHTML = v.list.map(m => `<div class="gsay ${m.mine ? 'own' : ''}"><small>${m.mine ? '' : `<b>${esc(m.author)}</b> `}${at(m.at)}</small>${m.re ? `<small class="re">${esc(m.re)}</small>` : ''}${m.text ? `<p>${link(m.text)}</p>` : ''}${m.file ? `<button class="lk" data-f="${esc(m.file)}">${esc(m.file.split('|')[1])}</button>` : ''}</div>`).join('') || '<p class="empty">첫 메시지를 보내 보세요</p>'; if (low) $('.gtalk').scrollTop = 1e9;
+  $('.gtalk').innerHTML = v.list.map(m => `<div class="gsay ${m.mine ? 'own' : ''}"><small>${m.mine ? '' : `<b>${esc(m.author)}</b> `}${at(m.at)}</small>${m.re ? `<small class="re">${esc(m.re)}</small>` : ''}${m.text ? `<div class="tx">${link(m.text)}</div>` : ''}${m.file ? `<button class="lk" data-f="${esc(m.file)}">${esc(m.file.split('|')[1])}</button>` : ''}</div>`).join('') || '<p class="empty">첫 메시지를 보내 보세요</p>'; if (low) $('.gtalk').scrollTop = 1e9;
 }
 const safe = f => async (...a) => { try { await f(...a); } catch (e) { e.over ? end(e.message) : e.ask ? door() : say(e.message); } };
 function bind() {

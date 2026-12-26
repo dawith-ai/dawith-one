@@ -8,6 +8,8 @@ const MAX = 48 * 1048576, CELL = 2000, sha1 = (...b) => createHash('sha1').updat
 export const KINDS = { mysql: { name: 'MySQL·MariaDB', port: 3306 }, postgres: { name: 'PostgreSQL', port: 5432 }, mssql: { name: 'Microsoft SQL Server', port: 1433 } };
 const oops = m => { throw new Error(m); }, GONE = 'DB 서버가 연결을 끊었습니다', PLAIN = 'DB 서버가 암호화 연결(TLS)을 받지 않습니다. DB 서버에서 켜거나, 회사 컴퓨터에서 읽어 오기를 쓰세요';
 
+// Text of a cell. A database without a declared encoding hands over the bytes as they were stored, in Korea usually EUC-KR.
+const str = b => { const s = b.toString('utf8'); if (!s.includes('\ufffd')) return s; try { return new TextDecoder('euc-kr', { fatal: true }).decode(b); } catch { return s; } };
 // Bytes as they arrive, read by count.
 function reader(sock) {
   let buf = Buffer.alloc(0); const need = async n => { if (n > MAX) oops('DB가 보낸 자료가 너무 큽니다'); if (buf.length >= n) return; const L = [buf]; let have = buf.length; while (have < n) { const x = await sock.read(); if (!x) oops(GONE); L.push(Buffer.from(x)); have += x.length; } buf = Buffer.concat(L); };
@@ -43,7 +45,7 @@ async function mysql(sock, cfg) {
   const query = async sql => {
     seq = 0; await send(Buffer.concat([Buffer.from([3]), Buffer.from(sql)])); const p = await recv(); if (p[0] === 255) bad(p); if (p[0] === 0) return []; if (p[0] === 251) oops('DB 응답이 올바르지 않습니다');
     const [n] = len(p, 0); for (let k = 0; k < n; k++) await recv(); await recv(); const rows = [];
-    for (;;) { const r = await recv(); if (r[0] === 255) bad(r); if (eof(r)) return rows; const row = []; for (let k = 0, o = 0; k < n; k++) { const [l, at] = len(r, o); row.push(l === null ? null : r.subarray(at, at + l).toString('utf8')); o = at + (l || 0); } rows.push(row); }
+    for (;;) { const r = await recv(); if (r[0] === 255) bad(r); if (eof(r)) return rows; const row = []; for (let k = 0, o = 0; k < n; k++) { const [l, at] = len(r, o); row.push(l === null ? null : str(r.subarray(at, at + l))); o = at + (l || 0); } rows.push(row); }
   };
   await query('SET NAMES utf8mb4').catch(() => query('SET NAMES utf8')); await query("SET SESSION sql_mode=''"); await query('SET SESSION TRANSACTION READ ONLY').catch(() => {}); return { query, bye: () => { seq = 0; return send(Buffer.from([1])); } };
 }
@@ -68,7 +70,7 @@ async function postgres(sock, cfg) {
     } else if (k === 12) { const got = Buffer.from(b.subarray(4).toString().match(/v=([^,]+)/)?.[1] || '', 'base64'); if (!proof || got.length !== proof.length || !timingSafeEqual(got, proof)) oops('DB 서버를 확인하지 못했습니다'); proof = null; }
     else oops('이 DB 계정의 로그인 방식은 쓸 수 없습니다. 비밀번호 방식의 읽기 전용 계정을 만드세요');
   }
-  const query = async sql => { await send('Q', z(sql)); const rows = []; let err; for (;;) { const [t, b] = await recv(); if (t === 'E') err = b; else if (t === 'Z') { if (err) bad(err); return rows; } else if (t === 'D') { const row = []; for (let k = 0, n = b.readInt16BE(0), o = 2; k < n; k++) { const l = b.readInt32BE(o); o += 4; row.push(l < 0 ? null : b.subarray(o, o + l).toString('utf8')); o += Math.max(0, l); } rows.push(row); } } };
+  const query = async sql => { await send('Q', z(sql)); const rows = []; let err; for (;;) { const [t, b] = await recv(); if (t === 'E') err = b; else if (t === 'Z') { if (err) bad(err); return rows; } else if (t === 'D') { const row = []; for (let k = 0, n = b.readInt16BE(0), o = 2; k < n; k++) { const l = b.readInt32BE(o); o += 4; row.push(l < 0 ? null : str(b.subarray(o, o + l))); o += Math.max(0, l); } rows.push(row); } } };
   await query('BEGIN TRANSACTION READ ONLY'); await query('SET LOCAL standard_conforming_strings=on'); await query("SET LOCAL statement_timeout='90s'"); await query("SET LOCAL datestyle='ISO'"); return { query, bye: () => send('X') };
 }
 
@@ -118,7 +120,7 @@ export async function openDb(dial, cfg) {
     if (q.do === 'tables') return (await tables()).map(({ schema, table, ...t }) => ({ ...t, cols: t.cols.filter(c => !D.bin(c.type)) }));
     if (!types) await tables(); const t = types.get(q.table) || oops(`"${q.table}" 표가 없습니다`), full = `${kind === 'mysql' ? '' : D.id(t.schema) + '.'}${D.id(t.table)} q`, col = n => t.cols.find(c => c.name === n && !D.bin(c.type)) || oops(`"${q.table}" 표에 "${n}" 열이 없습니다`), /* qualified: a bare name in ORDER BY would mean the text in the result */ raw = n => { const c = 'q.' + D.id(col(n).name); return UNSORTED.test(col(n).type) ? D.text(c, col(n).type) : c; }, txt = n => D.text('q.' + D.id(col(n).name), col(n).type), limit = Math.min(1000, Math.max(1, q.limit | 0 || 5)), cut = rows => rows.map(r => r.map(v => v === null ? null : v.length > CELL ? v.slice(0, CELL) : v));
     if (q.do === 'distinct') { const x = txt(q.col); return cut(await db.query(kind === 'mssql' ? `SELECT DISTINCT TOP 50 ${x} FROM ${full} WHERE ${raw(q.col)} IS NOT NULL` : `SELECT DISTINCT ${x} FROM ${full} WHERE ${raw(q.col)} IS NOT NULL LIMIT 50`)); }
-    if (q.do !== 'read') oops('모르는 요청입니다'); const cols = q.cols?.length ? q.cols : t.cols.filter(c => !D.bin(c.type)).map(c => c.name), key = (q.key || []).map(raw), W = []; if (q.after !== undefined && key.length === 1) W.push(`${key[0]}>${D.lit(String(q.after))}`); for (const [c, v] of q.only || []) W.push(`${raw(c)}=${D.lit(String(v))}`); if (q.in) W.push(!q.in.vals.length ? '1=0' : q.in.cols.length === 1 ? `${raw(q.in.cols[0])} IN (${q.in.vals.map(v => D.lit(String(v[0]))).join(',')})` : `(${q.in.vals.map(v => `(${q.in.cols.map((c, i) => `${raw(c)}=${D.lit(String(v[i]))}`).join(' AND ')})`).join(' OR ')})`);
+    if (q.do !== 'read') oops('모르는 요청입니다'); const cols = q.cols?.length ? q.cols : t.cols.filter(c => !D.bin(c.type)).map(c => c.name), key = (q.key || []).map(raw), W = []; if (q.after !== undefined && key.length === 1) W.push(`${key[0]}>${D.lit(String(q.after))}`); for (const [c, v] of q.only || []) W.push(v === '' ? `(q.${D.id(col(c).name)} IS NULL OR ${txt(c)}='')` : `${raw(c)}=${D.lit(String(v))}`); if (q.in) W.push(!q.in.vals.length ? '1=0' : q.in.cols.length === 1 ? `${raw(q.in.cols[0])} IN (${q.in.vals.map(v => D.lit(String(v[0]))).join(',')})` : `(${q.in.vals.map(v => `(${q.in.cols.map((c, i) => `${raw(c)}=${D.lit(String(v[i]))}`).join(' AND ')})`).join(' OR ')})`);
     const pick = cols.map(txt), where = W.length ? ' WHERE ' + W.join(' AND ') : '', order = key.length ? key : q.offset !== undefined ? cols.slice(0, 4).map(raw) : [], by = order.length ? ' ORDER BY ' + order.join(',') : '', skip = q.offset | 0, all = q.in && !q.limit;
     if (kind !== 'mssql') return cut(await db.query(`SELECT ${pick.join(',')} FROM ${full}${where}${by}${all ? ' LIMIT 20000' : ` LIMIT ${limit}${skip ? ` OFFSET ${skip}` : ''}`}`));
     if (!skip) return cut(await db.query(`SELECT TOP ${all ? 20000 : limit} ${pick.join(',')} FROM ${full}${where}${by}`));

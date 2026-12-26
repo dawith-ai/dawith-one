@@ -21,7 +21,7 @@ export async function inboxHome(box, rooms) {
     ['안 읽음', rooms.map(r => line(`data-c="${r.id}"`, r.name, r.text, r.n, 1)), '모두 읽었습니다'],
     ['내 스레드', x.threads.map(t => line(`data-c="${t.channel}" data-h="${t.id}"`, t.room, t.last, `답글 ${t.n}개, ${day(t.at)}`, t.wait)), '내가 쓰거나 답한 스레드가 없습니다'],
     ['다시 알림', x.later.map(r => `<p class="nt"><b>${esc(r.at.replace('T', ' '))}</b> ${r.remind ? '' : '보낼 글: '}${esc(r.text)} <button class="b s" data-no="${r.id}">취소</button></p>`), '예약한 알림과 글이 없습니다'],
-    ['저장한 메시지', x.saved.map(m => line(`data-c="${m.channel}"`, day(m.at), m.text, '')), '저장한 메시지가 없습니다'],
+    ['저장한 메시지', x.saved.map(m => line(`data-c="${m.channel}" data-j="${m.id}"`, day(m.at), m.text, '')), '저장한 메시지가 없습니다'],
     ['오늘 브리핑', x.brief.map(b => `<p class="nt">${esc(b)}</p>`), '오늘 챙길 일이 없습니다. 볼 내용은 대화 설정에서 고릅니다']];
   let on = T.findIndex(t => t[1].length); if (on < 0) on = 0; const draw = () => { box.innerHTML = `<div class="chips" role="group" aria-label="받은 일">${T.map((t, i) => `<button data-ib="${i}" class="${i === on ? 'on' : ''}" aria-pressed="${i === on}">${t[0]} <b>${t[1].length}</b></button>`).join('')}</div><div class="card">${T[on][1].join('') || `<p class="empty">${T[on][2]}</p>`}</div>`; }; draw();
   box.addEventListener('click', guard(async e => { const b = e.target.closest('[data-ib]'), n = e.target.closest('[data-no]'); if (b) { on = +b.dataset.ib; draw(); } if (n) { toast((await api('chatpref', { cancel: n.dataset.no })).msg); T[2][1] = T[2][1].filter(h => !h.includes(`data-no="${n.dataset.no}"`)); draw(); } }));

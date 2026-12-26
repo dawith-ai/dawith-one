@@ -46,3 +46,15 @@ test('the first screen lists only my open tasks, nearest due date first', async 
     assert.deepEqual((await x.ok('feed')).tasks.map(k => k.name), ['먼저', '나중']);
   } finally { s2.stop(); }
 });
+
+test('an employee registered first and invited later stays one person, and leave is their own business', async () => {
+  const S = await start(), a = S.client(); try {
+    await a.ok('register', { name: '한사람', person: '대표', email: 'one@example.com', password: PW }); const boss = (await a.ok('me')).user.emp, e = await a.ok('e/employee', { code: '7', name: '박직원', joined: '2026-01-02', baseSalary: 3000000 });
+    const [x] = (await a.ok('invites', { people: [{ name: '박직원', email: 'park@example.com' }] })).rows, u = S.client(); await u.ok('join', { token: x.token, name: '박직원', email: 'park@example.com', password: PW }); assert.equal((await u.ok('me')).user.emp, e.id); assert.equal((await a.ok('e/employee')).rows.length, 2);
+    // Two people of one name are not guessed at.
+    for (const code of ['8', '9']) await a.ok('e/employee', { code, name: '김동명', joined: '2026-01-02' }); await a.ok('invites', { people: [{ name: '김동명' }] }); assert.equal((await a.ok('e/employee')).rows.length, 5);
+    const off = { kind: '병가', from: '2026-12-24', to: '2026-12-28', name: '수술' }; assert.equal((await u('e/leave', { ...off, employee: boss }))._status, 403); const m = await a.ok('e/leave', { ...off, employee: boss }); assert.equal((await a.ok('e/leave/' + m.id)).days, 2, 'Christmas and the weekend are not counted');
+    const seen = (await u.ok('e/leave')).rows[0]; assert.deepEqual([seen.kind, seen.name], ['휴가', undefined]); for (const t of ['승인', '반려', '취소']) assert.notEqual((await u(`do/leave/${m.id}/${encodeURIComponent('>' + t)}`, {}))._status, 200, t); assert.notEqual((await u('e/leave/' + m.id, {}, 'DELETE'))._status, 200);
+    const mine = { employee: e.id, kind: '오전반차', from: '2026-12-21', to: '2026-12-21' }, h = await u.ok('e/leave', mine); assert.equal((await u.ok('e/leave/' + h.id)).days, .5); await u.ok('e/leave', { ...mine, kind: '오후반차' }); assert.match((await u('e/leave', { ...mine, kind: '연차' })).error, /겹칩니다/); assert.match((await u('e/leave', { employee: e.id, kind: '연차', from: '2026-12-26', to: '2026-12-27' })).error, /쉬는 날/);
+  } finally { S.stop(); }
+});

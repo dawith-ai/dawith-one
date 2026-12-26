@@ -50,7 +50,7 @@ export function addMove(s, o, counter) {
   if (o.kind === '조정' && s.user.role && s.user.role !== 'admin' && !((s.user.perms?.logistics || 0) >= 3) && s.policy('logistics', 'adminAdjust')) fail('재고 조정은 물류 관리자만 할 수 있습니다', 403);
   if (s.all('corp', c => c.kind === '지점').length) { const of = id => s.get(id)?.corp || '', a = of(o.warehouse), t = o.kind === '이동' ? of(o.toWarehouse) : o.corp ?? s.corp ?? a; if ((t || '') !== a) { const m = '창고의 사업자와 전표의 사업자가 다릅니다'; s.policy('logistics', 'siteMismatch') === '막기' ? fail(m) : s.warn(m); } }
   const cur = stock(s)[o.item] || { qty: 0, value: 0, wh: {} }, sg = sign(o), q = Math.abs(qty), out = o.kind === '출고' || o.kind === '이동' || sg < 0;
-  if (out && (cur.wh[o.warehouse] || 0) < q && !s.policy('logistics', 'negativeStock')) fail(`${item.name} 재고가 모자랍니다 (현재 ${cur.wh[o.warehouse] || 0}, 필요 ${q})`);
+  if (out && (cur.wh[o.warehouse] || 0) < q && !s.policy('logistics', 'negativeStock')) fail(`${item.name} 재고가 모자랍니다 (현재 ${cur.wh[o.warehouse] || 0}, 필요 ${q}). 들어온 물건은 구매 › 발주에서 입고하고, 쓰기 전부터 있던 재고는 시작 안내의 지금 잔액 넣기에서 넣으세요`);
   const avg = cur.qty > 0 ? cur.value / cur.qty : item.inPrice || 0;
   const cost = o.kind === '이동' ? 0 : sg > 0 ? won(o.cost ?? q * (o.price ?? (o.kind === '조정' ? avg : item.inPrice || 0))) : cur.qty === q ? cur.value : o.back && o.cost !== undefined && cur.qty > q && cur.value >= o.cost ? won(o.cost) : won(avg * q);
   const m = s.ins('move', { ...o, back: undefined, no: s.seq('MV', o.date), qty, cost }, '정상');

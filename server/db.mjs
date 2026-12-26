@@ -73,6 +73,8 @@ export class Store {
     this.q('UPDATE records SET data=?, status=?, updated=? WHERE company=? AND id=?').run(x.data, x.status, x.updated, this.co, id); this.sync(o, x); return this.row(x);
   }
   del(id) { const o = this.raw(id); if (!o) return; this.q('DELETE FROM records WHERE company=? AND id=?').run(this.co, id); this.sync(o); }
+  // Many at once: keeping the cache in step row by row would cost the whole list for each.
+  wipe(ids) { const q = this.q('DELETE FROM records WHERE company=? AND id=?'); for (const id of ids) q.run(this.co, id); this.db.cache.clear(); }
   seq(key, date) {
     const k = key + (date ? date.replaceAll('-', '') : '');
     this.q('INSERT INTO seqs VALUES(?,?,1) ON CONFLICT(company,key) DO UPDATE SET n=n+1').run(this.co, k);

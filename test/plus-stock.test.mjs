@@ -52,3 +52,10 @@ test('rental units in bulk, minimum terms, expiry bands and visits measured from
   const plan = await add('rplan', { name: '기본', monthly: 100, minMonths: 6 }), as = (await rows('rasset'))[0].id, C = await add('rcontract', { partner: buyer, asset: as, plan, start: today, end: '2027-01-05', monthly: 100 }); await must('rcontract', C, 'rentOut'); assert.equal((await c('r/rentExpiry')).tables[0].rows[0].when, '30일 안'); assert.equal((await c('r/rentExpiry?when=지남')).tables[0].rows.length, 0); const back = await must('rcontract', C, 'rentReturn', { date: today }); assert.match(JSON.stringify(back), /최소 사용/);
   const V = async at => { const id = await add('activity', { date: today, kind: '방문', name: '방문', partner: buyer, spot: '속임' }); assert.equal((await get('activity', id)).spot, undefined); const r = await c(`do/activity/${id}/visitHere`, at); return [r, (await get('activity', id)).spot]; }; assert.match((await V({}))[0].error, /위치/); await V({ lat: 37.5, lng: 127 }); const far = await V({ lat: 37.501, lng: 127 }); assert.match(far[1] || JSON.stringify(far[0]), /거래처에서 111m/);
 });
+
+test('stock that was there all along is capital, and undoing a slip goes back to the same account', async t => {
+  const X = await setup(t), { c, add, wh, bal } = X, it = await add('item', { code: 'OLD', name: '원래 있던 물건', kind: '상품' });
+  const put = o => c.ok('e/move', { date: X.today, warehouse: wh, item: it, ...o });
+  await put({ kind: '입고', qty: 10, price: 100, reason: '원래 있던 재고' }); let b = await bal(); assert.equal(b['375'], -1000); assert.equal(b['959'] || 0, 0);
+  const use = await put({ kind: '출고', qty: 2, reason: '자가 사용' }); b = await bal(); assert.equal(b['830'], 200); await c.ok(`do/move/${use.id}/cancelPosted`, { date: X.today }); b = await bal(); assert.equal(b['830'] || 0, 0); assert.equal(b['959'] || 0, 0); assert.equal(b['146'], 1000);
+});

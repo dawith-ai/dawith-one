@@ -8,7 +8,7 @@ const group = (a, f) => a.reduce((m, x) => { (m[f(x)] ??= []).push(x); return m;
 const months = (n = 6, end = today().slice(0, 7)) => Array.from({ length: n }, (_, i) => addMonths(end + '-01', i - n + 1).slice(0, 7));
 const T = (title, cols, rows, o) => ({ title, cols: cols.split('|').map(c => { const [k, l, f] = c.split(':'); return [k, l, f || 'text']; }), rows, ...o });
 const K = (label, value, fmt = 'num', o) => ({ label, value, fmt, ...o });
-const nm = s => { const c = {}; return id => id ? (c[id] ??= (r => r ? r.name || r.no || r.serial : '(삭제됨)')(s.get(id))) : '—'; };
+const nm = s => { const c = {}; return id => id === 'undefined' ? '미지정' : id ? (c[id] ??= (r => r ? r.name || r.no || r.serial : '(삭제됨)')(s.get(id))) : '—'; };
 const period = p => { const to = p.to || today(), from = p.from || to.slice(0, 8) + '01'; return { from, to }; };
 const byId = (s, type) => new Map(s.all(type).map(r => [r.id, r])), bomOf = s => new Map(s.all('bom').reverse().map(b => [b.item, b])); // the first BOM of an item wins
 const PERIOD = 'from:시작일~|to:종료일~', MON = 'month:월(YYYY-MM)';

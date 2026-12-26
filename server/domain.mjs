@@ -30,7 +30,12 @@ export const HOOKS = {
   },
 };
 // Records whose saved row is created by the hook itself.
-export const CREATE = { movePost: (s, d) => addMove(s, { ...d, reason: d.kind === '출고' ? d.reason : undefined, cost: undefined, ref: undefined }, d.kind === '출고' && { '자가 사용': '830', '견본·증정': '833' }[d.reason] || '959') };
+// The other side of a stock slip somebody writes by hand. Stock that was there all along is capital, not a profit.
+const OLD = '원래 있던 재고', contra = r => (r.kind === '출고' ? { '자가 사용': '830', '견본·증정': '833' }[r.reason] : r.kind === '입고' && r.reason === OLD && '375') || '959';
+export const CREATE = { movePost(s, d) {
+  const reason = d.kind === '출고' && d.reason !== OLD || d.kind === '입고' && d.reason === OLD ? d.reason : undefined, m = addMove(s, { ...d, reason, cost: undefined, ref: undefined }, contra({ ...d, reason }));
+  if (d.kind === '입고' && !reason && m.cost) s.warn(`${m.cost.toLocaleString('ko-KR')}원이 이익(재고자산감모손실의 반대)으로 잡혔습니다. 사 온 물건이면 구매 › 발주에서 입고하고, 쓰기 전부터 있던 재고면 이 전표를 취소한 뒤 사유를 "${OLD}"로 골라 다시 넣으세요`); return m;
+} };
 // What really came in or went out can differ from the debt it settles. inn: 1 for money received, -1 for money paid.
 function gapLine(s, r, inn) {
   if (r.real == null || r.real === r.amount) return []; if (!(r.real > 0)) fail('실제 금액은 0보다 커야 합니다'); if (!r.gap) fail('금액이 다릅니다. 차액을 어떻게 처리할지 고르세요'); const d = (r.amount - r.real) * inn, loss = d > 0, a = r.gap === '외환차익·차손' ? loss ? ['952', '외환차손', '영업외비용'] : ['907', '외환차익', '영업외수익'] : r.gap === '지급수수료' ? ['831', '지급수수료', '판매관리비'] : inn > 0 ? ['403', '매출할인', '매출'] : ['452', '매입할인', '매출원가'];
@@ -39,6 +44,7 @@ function gapLine(s, r, inn) {
 
 // ── auto: derive or check values before saving ──
 export const AUTO = {
+  leaveDays(s, o, id) { const half = o.kind?.includes('반차'); if (o.to < o.from) fail('종료일이 시작일보다 빠릅니다'); if (half && o.to !== o.from) fail('반차는 하루만 고르세요'); const x = s.all('leave', l => l.id !== id && l.employee === o.employee && ['신청', '승인'].includes(l.status) && l.from <= o.to && l.to >= o.from && !(half && l.kind.includes('반차') && l.kind !== o.kind))[0]; if (x) fail(`${x.from}에 이미 올린 휴가(${x.kind})와 겹칩니다`); if (o.days > 0) return o; const days = half ? .5 : openDays(s, o.from, o.to, s.get(o.employee)); if (!days) fail('고른 날은 모두 쉬는 날입니다. 날짜를 확인하세요'); return { ...o, days }; },
   qcJudge(s, d) { if ((d.bad || 0) > d.qty) fail('불합격이 검사수량보다 많습니다'); return { ...d, status: (d.bad || 0) > 0 ? '불합격' : '합격' }; },
   siteCheck(s, d) { const a = Number(d.lat), b = Number(d.lng); if (!d.lat || !d.lng || !(Math.abs(a) <= 90) || !(Math.abs(b) <= 180)) fail('위도와 경도를 확인하세요'); if (!(d.radius >= 30)) fail('반경은 30m 이상으로 적으세요. 휴대폰 위치에는 오차가 있습니다'); return d; },
   attendCheck(s, d) { attOpen(s, d.date); return d; },
@@ -338,7 +344,7 @@ export const CMD = {
     if (r.type === 'move') { if (r.ref) fail(`${r.ref}에서 만들어진 전표입니다. 반품이나 조정으로 처리하세요`); }
     else if (r.source && r.type === 'trade' && r.source !== r.no) fail(`${r.source}에서 만들어진 전표입니다. 그 문서에서 취소하세요`); if (r.type === 'trade') { eHeld(r); if (r.paid) fail('수금·지급이 붙어 있습니다. 먼저 떼세요'); } if (r.allocs) release(s, r); if (r.type === 'receipt') for (const b of s.all('rbill', b => b.receipt === r.id)) s.upd(b.id, { receipt: undefined }, '청구');
     const js = s.all('journal', j => j.srcId === r.id && j.status === '확정'); if (!js.length && r.type !== 'move') fail('연결된 전표가 없습니다');
-    if (r.type === 'move') { const k = { 입고: '출고', 출고: '입고', 이동: '이동', 조정: '조정' }[r.kind]; const m = addMove(s, { date, kind: k, warehouse: r.kind === '이동' ? r.toWarehouse : r.warehouse, toWarehouse: r.kind === '이동' ? r.warehouse : undefined, item: r.item, qty: r.kind === '조정' ? -r.qty : r.qty, cost: r.cost, ref: r.no, back: true }, '959'); s.upd(m.id, {}, '취소'); }
+    if (r.type === 'move') { const k = { 입고: '출고', 출고: '입고', 이동: '이동', 조정: '조정' }[r.kind]; const m = addMove(s, { date, kind: k, warehouse: r.kind === '이동' ? r.toWarehouse : r.warehouse, toWarehouse: r.kind === '이동' ? r.warehouse : undefined, item: r.item, qty: r.kind === '조정' ? -r.qty : r.qty, cost: r.cost, ref: r.no, back: true }, contra(r)); s.upd(m.id, {}, '취소'); }
     else for (const j of js) reverse(s, j, date);
     s.upd(r.id, {}, '취소'); return { msg: '반대 전표로 취소했습니다' };
   },
@@ -424,7 +430,7 @@ export const CMD = {
       const meal = last ? last.meal || 0 : won((e.meal || 0) * ratio * (all ? keep : 1)), free = Math.min(meal, 200000), taxable = base + taxAllow + overtime + (meal - free), ins = insOf(e, insurance(taxable, rate)), tax = monthlyTax(taxable, e.dependents || 1, ins.np, Math.min(e.kids || 0, Math.max(0, (e.dependents || 1) - 1)), Number(e.taxPct) || 100), ltax = Math.floor(tax / 100) * 10, deduct = ins.np + ins.hi + ins.ltc + ins.ei + tax + ltax + other, gross = base + taxAllow + freeAllow + overtime + meal;
       s.ins('payslip', { month: m, employee: e.id, dept: e.dept, base, absent: gone.size || undefined, otMin: x.ot || undefined, nightMin: x.night || undefined, offMin: x.off || undefined, overMin: x.over || undefined, hours, ordPay: ordPay !== e.baseSalary ? ordPay : undefined, detail, onceT: onceT || undefined, onceF: onceF || undefined, plain: s.policy('hr', 'workPay') !== '연장·야간·휴일 가산' || undefined, allow: taxAllow + freeAllow, overtime, meal, gross, taxable, ...ins, tax, ltax, other, deduct, net: gross - deduct }, '작성중'); n++;
     }
-    if (!n) fail('대상 직원이 없습니다'); if (bare) s.warn(`직위수당을 뺀 시급으로 연장수당을 계산한 직원이 ${bare}명 있습니다. 직위수당이 통상임금이면 인사 운영 정책에서 켜세요`); return { msg: `${n}명의 급여를 계산했습니다` };
+    if (!n) fail('대상 직원이 없습니다'); if (bare) s.warn(`직위수당을 뺀 시급으로 연장수당을 계산한 직원이 ${bare}명 있습니다. 직위수당이 통상임금이면 인사 운영 정책에서 켜세요`); const none = s.all('employee', e => !['일용직', '사업소득', '기타소득'].includes(e.kind) && !['휴직', '퇴사'].includes(e.status) && e.joined <= end && !(e.baseSalary > 0)); if (none.length) s.warn(`기본급이 없는 ${none.length}명은 뺐습니다(${none.slice(0, 3).map(e => e.name).join(', ')}${none.length > 3 ? ' 등' : ''}). 받을 급여가 있으면 직원 화면에서 기본급을 적고 다시 계산하세요`); return { msg: `${n}명의 급여를 계산했습니다` };
   },
   payrollConfirm(s, _, p) { const L = s.all('payslip', x => x.month === MONTH(p.month) && x.status === '작성중'); if (!L.length) fail('작성 중인 급여대장이 없습니다');
     const w = s.all('minwage', w => w.year <= +p.month.slice(0, 4)).sort((a, b) => b.year - a.year)[0], poor = w ? L.map(x => s.get(x.employee)).filter(e => e && won(((e.baseSalary || 0) + (e.meal || 0)) / monthHours(hoursOf(s, e))) < w.hourly) : []; if (poor.length) { const t = `최저임금 ${w.hourly.toLocaleString()}원보다 낮아 보입니다: ${poor.slice(0, 5).map(e => e.name).join(', ')}${poor.length > 5 ? ` 외 ${poor.length - 5}명` : ''}`; s.policy('hr', 'minWageBlock') ? fail(t) : s.warn(t); }
