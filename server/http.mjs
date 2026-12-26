@@ -1,5 +1,5 @@
-import http from 'node:http'; import https from 'node:https'; import fs from 'node:fs'; import path from 'node:path'; import dns from 'node:dns/promises'; import net from 'node:net'; import tls from 'node:tls';
-import { createHandler, TYPES } from './app.mjs';
+import http from 'node:http'; import https from 'node:https'; import fs from 'node:fs'; import path from 'node:path'; import dns from 'node:dns/promises'; import net from 'node:net'; import tls from 'node:tls'; import { Duplex } from 'node:stream';
+import { createHandler, TYPES } from './app.mjs'; import { nodeDial } from '../shared/dbpull.mjs';
 const ROOT = path.resolve(import.meta.dirname, '..');
 export const isSite = p => /^\/(intro|install|guide|pricing|tools|legal|developers)(\/|$)/.test(p);
 
@@ -22,9 +22,14 @@ export async function dial({ host, port, secure }) {
   return { read: () => Q.length ? Promise.resolve(Q.shift()) : end ? end instanceof Error ? Promise.reject(end) : Promise.resolve(null) : new Promise((ok, no) => wait = { ok, no }), write: d => new Promise((ok, no) => s.write(d, e => e ? no(e) : ok())), close: () => s.destroy(),
     async startTls() { const raw = s; raw.removeAllListeners(); s = await up({ socket: raw, servername: host, ...(ca ? { ca } : {}) }, 'secureConnect'); Q = []; end = null; hook(); } };
 }
+// The same rule for a company's old database. DB_PRIVATE=1 allows one inside the office network, where a self-made certificate is usual; DB_CA names a certificate to trust.
+export const dialDb = Object.assign(async ({ host, port }) => {
+  let address; try { const L = await dns.lookup(host, { all: true }); address = (L.find(a => a.family === 4) || L[0]).address; } catch { throw new Error('그런 주소가 없습니다'); } const near = PRIVATE(address); if (near && process.env.DB_PRIVATE !== '1') throw new Error('회사 안의 DB 주소입니다. 회사 컴퓨터에서 읽어 오기를 고르거나, 이 서버에 DB_PRIVATE=1을 넣고 다시 시작하세요');
+  return nodeDial(net, tls, { Duplex }, { address, trust: near && !process.env.DB_CA, ca: process.env.DB_CA && fs.readFileSync(process.env.DB_CA) })({ host, port });
+}, { mssql: true });
 function files(res, url) {
   const p = url.pathname, shared = p.startsWith('/shared/'), f = path.join(ROOT, shared ? '' : 'public', p), base = path.join(ROOT, shared ? 'shared' : 'public');
   const t = f.startsWith(base + path.sep) && fs.existsSync(f) && fs.statSync(f).isFile() ? f : path.extname(p) ? null : path.join(ROOT, 'public', isSite(p) ? 'site.html' : 'index.html'); if (!t) { res.writeHead(404); return res.end('없는 파일입니다'); }
   res.writeHead(200, { 'content-type': (TYPES[path.extname(t)] || 'application/octet-stream') + '; charset=utf-8', 'cache-control': 'no-cache' }); fs.createReadStream(t).pipe(res);
 }
-export const createApp = (db, { key, fetch, dial: d = dial, auto, host = 'node' }) => { const h = createHandler(db, { key, send, files, dial: d, fetch, web: fetch || web, auto, host }); return Object.assign(http.createServer(h), { flush: h.flush }); };
+export const createApp = (db, { key, fetch, dial: d = dial, dialDb: dd = dialDb, auto, host = 'node' }) => { const h = createHandler(db, { key, send, files, dial: d, dialDb: dd, fetch, web: fetch || web, auto, host }); return Object.assign(http.createServer(h), { flush: h.flush }); };

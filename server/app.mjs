@@ -3,7 +3,7 @@ import { Store, Fail, fail, mint, sha, today, addDays } from './db.mjs';
 import { E, PARAMS, SITED, customFields } from '../shared/schema.mjs'; import { columns } from './columns.mjs'; import { MODULES, viewOf } from '../shared/menu.mjs'; import { POLICIES } from '../shared/policies.mjs';
 import { CMD, HOOKS, CREATE, AUTO, FREE, SAVED, onStatus, bestPrice, docNo, autoLine, canAct, notify, attOpen, submitDue, fire, makers, openDays, BRIEF } from './domain.mjs';
 import { checkLines, openPeriod, post as journalOf } from './ledger.mjs'; import { R, runReport } from './reports.mjs'; import { think } from './ai.mjs'; import { createMcp } from './mcp.mjs'; import { createStart, permsOf, checkPw } from './start.mjs'; import { newCompany } from './seed.mjs'; import { createPush, okEndpoint } from './push.mjs';
-import { createMailer, platform } from './mailer.mjs'; import { newSecret, check } from './totp.mjs'; import { createSso } from './sso.mjs'; import { createInbox } from './inbox.mjs'; import { createRoom } from './room.mjs'; import { createLink } from './link.mjs'; import { createUpdate } from './update.mjs'; import { dump, restore } from './backup.mjs'; import { gate, logError } from './ops.mjs'; import { createOffice, ipIn } from './office.mjs'; import { agentEnd, leads, mayView } from './plus4.mjs';
+import { createMailer, platform } from './mailer.mjs'; import { newSecret, check } from './totp.mjs'; import { createSso } from './sso.mjs'; import { createInbox } from './inbox.mjs'; import { createRoom } from './room.mjs'; import { createLink } from './link.mjs'; import { createUpdate } from './update.mjs'; import { createDbImport, lookup, plainRow } from './dbimport.mjs'; import { dump, restore } from './backup.mjs'; import { gate, logError } from './ops.mjs'; import { createOffice, ipIn } from './office.mjs'; import { agentEnd, leads, mayView } from './plus4.mjs';
 
 export const hashPw = (pw, salt = randomBytes(16).toString('hex')) => salt + ':' + scryptSync(pw, salt, 32).toString('hex');
 export const okPw = (pw, h) => { const [s, x] = (h || ':').split(':'); return !!x && timingSafeEqual(scryptSync(String(pw), s, 32), Buffer.from(x, 'hex')); };
@@ -24,7 +24,7 @@ const gotIt = (d, me) => (d.recvAll || [d.recvDept]).some(x => x && [me?.dept, m
 const isDate = v => /^(19|20|21)\d\d-\d\d-\d\d$/.test(v) && !isNaN(new Date(v)) && new Date(v).toISOString().slice(0, 10) === v;
 export const HEADERS = { 'x-content-type-options': 'nosniff', 'referrer-policy': 'same-origin', 'x-frame-options': 'DENY', 'content-security-policy': "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'" };
 // send: posts a webhook. files: answers non-API paths. Both differ between the Node server and the Cloudflare worker.
-export function createHandler(db, { key, send, files, dial, taken = () => false, ssoHomes, fetch = globalThis.fetch, web = fetch, auto, host }) {
+export function createHandler(db, { key, send, files, dial, dialDb, taken = () => false, ssoHomes, fetch = globalThis.fetch, web = fetch, auto, host }) {
   const streams = new Map(), hits = new Map();
   const lvl = (c, m) => c.user.role === 'admin' ? 3 : m === 'portal' ? Math.max(2, c.user.perms[m] || 0) : c.user.perms[m] || 0;
   const level = (c, d) => Math.max(0, ...[...via.e[d.key]].map(m => lvl(c, m)));
@@ -58,7 +58,7 @@ export function createHandler(db, { key, send, files, dial, taken = () => false,
   const mfaOk = (co, m, code) => { const s = new Store(db, co), step = check(dec(m.secret), code, m.last); if (step) { s.upd(m.id, { last: step }); return true; } const h = sha(String(code || '').trim().toLowerCase()); if (!m.backup.includes(h)) return false; s.upd(m.id, { backup: m.backup.filter(x => x !== h) }); return true; };
   const needMfa = c => c.user.role === 'admin' && !c.scope && !isDemo(c.s.co) && c.s.policy('login', 'adminMfa') && !mfaOf(c.s.co, c.user.id);
   const view = (c, d, r) => {
-    const o = { ...r }; delete o.votes; delete o.reads; delete o.hash; delete o.parts; if (r.type === 'device') delete o.key;
+    const o = { ...r }; delete o.votes; delete o.reads; delete o.hash; delete o._src; delete o.parts; if (r.type === 'device') delete o.key;
     if (d.secret && !(lvl(c, 'hr') >= 2 || r.id === c.emp)) for (const k of d.secret) delete o[k];
     for (const k of d.encrypt || []) if (o[k]) o[k] = '••••••••';
     if (d.mask && !canWrite(c, d, r)) for (const k of d.mask) if (o[k]) o[k] = '••••••••';
@@ -107,10 +107,10 @@ export function createHandler(db, { key, send, files, dial, taken = () => false,
     if (d.key === 'post' || d.key === 'ticket' || d.key === 'notice' || d.key === 'wiki' || d.key === 'report') o.author = c.user.name;
     if (d.key === 'employee') o.kind ||= '정규직'; if (d.key === 'extdoc' && !o.no) o.no = docNo(s, s.policy('approval', o.kind === '접수' ? 'recvNo' : 'sendNo'), o.kind, s.get(o.dept)?.name, o.date);
     if (d.seq && !o.no) o.no = s.seq(d.seq, o.date || today());
-    for (const u of { item: ['code'], account: ['code'], employee: ['code'], rasset: ['serial'] }[d.key] || []) if (s.all(d.key).some(x => x[u] === o[u])) fail(`이미 쓰는 ${d.fields.find(f => f.key === u).label}입니다`);
-    if (d.key === 'partner' && o.bizno) { const num = v => String(v || '').replace(/\D/g, ''), same = s.all('partner').find(p => num(p.bizno) === num(o.bizno)); if (same) s.warn(`사업자번호가 같은 거래처가 이미 있습니다: ${same.name}`); }
+    if (!c.quiet) for (const u of { item: ['code'], account: ['code'], employee: ['code'], rasset: ['serial'] }[d.key] || []) if (s.all(d.key).some(x => x[u] === o[u])) fail(`이미 쓰는 ${d.fields.find(f => f.key === u).label}입니다`);
+    if (d.key === 'partner' && o.bizno && !c.quiet) { const num = v => String(v || '').replace(/\D/g, ''), same = s.all('partner').find(p => num(p.bizno) === num(o.bizno)); if (same) s.warn(`사업자번호가 같은 거래처가 이미 있습니다: ${same.name}`); }
     let r; const h = d.hook && CREATE[d.hook]; if (h) r = h(s, o); else { r = s.ins(d.key, o, status); if (d.hook) HOOKS[d.hook](s, r); }
-    if (d.key === 'order') fire(s, '수주 확정', r, r.no); SAVED[d.key]?.(s, s.get(r.id));
+    if (c.quiet) return r; if (d.key === 'order') fire(s, '수주 확정', r, r.no); SAVED[d.key]?.(s, s.get(r.id));
     if (d.key === 'task' && o.assignee && o.assignee !== c.emp) c.notify = notify(s, o.assignee, `새 업무: ${o.name}`, 'work/e:task?assignee=me');
     return r;
   }
@@ -187,6 +187,7 @@ export function createHandler(db, { key, send, files, dial, taken = () => false,
       limit('reg:' + ip, 5, 36e5); return { name, email };
   };
   const office = createOffice(db, { limit, gate, chans, isDemo: co => isDemo(co), lvl, isAdmin });
+  const dbin = createDbImport(db, { key, enc, dec, dialDb, host, isAdmin, isDemo: co => isDemo(co), create, patch, journalOf, limit, gate, person: (s, id) => { const u = db.prepare('SELECT * FROM users WHERE id=? AND company=? AND active=1').get(id, s.co); return u && { ...u, perms: JSON.parse(u.perms), pw: undefined }; } });
   const API = {
     ...office.api,
     'POST login'(c, b, q, req) { const who = String(b.email).toLowerCase().trim(), miss = look => limit('acct:' + who, 20, 6e5, look); limit('login:' + req.ip + who, 8, 6e5); miss(1); let u; try { u = first.find(b); } catch (e) { if (e.code === 401) miss(); throw e; } const co = { id: u.company }, m = mfaOf(co.id, u.id); if (m) { if (!b.otp) return { mfa: true }; if (!mfaOk(co.id, m, b.otp)) { miss(); fail('인증번호가 맞지 않습니다', 401); } } const s = new Store(db, u.company, u), dev = device(s, u, req, !!m && u.role === 'admin'); if (!dev.ok) return { device: dev.state, _dev: dev.token }; const [t, h] = session(u); s.audit('system', '로그인', u.email); return { _cookie: [t, h], _dev: dev.token, ok: 1 }; },
@@ -200,7 +201,7 @@ export function createHandler(db, { key, send, files, dial, taken = () => false,
     'POST join'(c, b, q, req) { limit('join:' + req.ip, 20, 36e5); const k = db.prepare("SELECT * FROM records WHERE type='invite' AND status='대기' AND json_extract(data,'$.hash')=?").get(sha(String(b.token || ''))), v = k && JSON.parse(k.data); if (!v || v.exp < Date.now()) fail('쓸 수 없는 초대 링크입니다. 관리자에게 새 링크를 받으세요', 404); const s = new Store(db, k.company), co = company(k.company), emp = s.get(v.emp, 'employee'); if (b.look) return { company: co.name, person: emp?.name, email: emp?.email };
       const name = String(b.name || '').trim().slice(0, 60), email = String(b.email || '').toLowerCase().trim(), min = s.policy('login', 'minPassword'); if (!name || !/^\S+@\S+\.\S+$/.test(email)) fail('이름과 이메일을 확인하세요'); checkPw(b.password, email, min); if (db.prepare('SELECT 1 FROM users WHERE company=? AND email=?').get(co.id, email)) fail('이미 있는 이메일입니다');
       gate(db, co.id, { users: 1 }); const id = randomUUID(); s.tx(() => { const who = emp?.id || s.ins('employee', { code: String(Math.max(1000, ...s.all('employee').map(e => +e.code || 0)) + 1), name, email, joined: today(), kind: '정규직', dependents: 1, group: s.all('workgroup')[0]?.id }, '재직').id; if (emp && !emp.email) s.upd(emp.id, { email }); db.prepare('INSERT INTO users VALUES(?,?,?,?,?,?,?,?,1)').run(id, co.id, email, name, hashPw(b.password), v.role === '전체 관리자' ? 'admin' : 'user', JSON.stringify(permsOf(v.role, s)), who); s.upd(k.id, {}, '사용'); s.audit('system', '초대로 가입', name); }); const dev = device(s, { id, name }, req, true); return { _cookie: session({ id, company: co.id }), _dev: dev.token, code: co.code }; },
-    ...first.api, ...sso.api, ...inbox.api, ...rooms.api, ...link.api, ...update.api,
+    ...first.api, ...sso.api, ...inbox.api, ...rooms.api, ...link.api, ...update.api, ...dbin.api,
     // push notifications
     async 'GET pushkey'() { return { key: (await pusher.keys()).pub }; },
     'POST push'(c, b, q, req) { const e = String(b.endpoint || ''); if (b.off) { db.prepare('DELETE FROM pushes WHERE endpoint=? AND user=?').run(e, c.user.id); return { msg: '이 기기의 알림을 껐습니다' }; } if (isDemo(c.s.co)) fail('체험 회사는 여러 사람이 함께 써서 기기 알림을 켤 수 없습니다', 403); if (!okEndpoint(e)) fail('지원하지 않는 브라우저입니다'); const host = String(req.headers.host || ''); db.prepare('INSERT INTO pushes VALUES(?,?,?,?,?) ON CONFLICT(endpoint) DO UPDATE SET company=excluded.company, user=excluded.user').run(e, c.s.co, c.user.id, `https://${/^[\w.-]+(:\d+)?$/.test(host) ? host : 'localhost'}`, new Date().toISOString()); return { msg: '이 기기로 알림을 받습니다' }; },
@@ -257,6 +258,18 @@ export function createHandler(db, { key, send, files, dial, taken = () => false,
     // entities
     'GET e/:type'(c, b, q, req, type) { const d = E[type] || fail('없는 자료입니다', 404); if (d.key === 'doc' || d.key === 'mail') fail('전용 화면에서 보세요'); if (!canRead(c, d)) fail('볼 권한이 없습니다', 403); if (d.sensitive && c.s.policy('system', 'auditReads')) c.log(d.module, '조회', d.label); const L = c.s.all(type, r => canRead(c, d, r)).reverse(); return { rows: L.map(r => view(c, d, r)), ...columns(c.s, type, L), write: canWrite(c, d) || !!(d.own && !d.ownRead && c.emp && !d.sensitive) }; },
     'POST e/:type'(c, b, q, req, type) { const d = E[type] || fail('없는 자료입니다', 404); if (d.custom && type !== 'poll' || d.ro || type === 'payslip') fail('이 화면에서는 등록할 수 없습니다'); const r = create(c, d, b); c.log(d.module, '등록', d.label, r.no || r.name || ''); if (b._ai) { const a = c.s.get(b._ai, 'ailog'); if (a?._by === c.user.id) c.s.upd(a.id, {}, '승인'); } if (type === 'partner') fire(c.s, '거래처 등록', r, r.name); c.after = () => webhook(c.s, '등록', d, r); return { msg: '저장했습니다', id: r.id, r: view(c, d, c.s.get(r.id)) }; },
+    // Many records in one call, all or none. References may be names or codes instead of ids.
+    'POST e/:type/bulk'(c, b, q, req, type) {
+      const d = E[type] || fail('없는 자료입니다', 404), L = b.rows; if (d.custom || d.ro || type === 'payslip') fail('이 화면에서는 등록할 수 없습니다'); if (!Array.isArray(L) || !L.length || L.length > 1000) fail('rows에 1건부터 1,000건까지 넣으세요');
+      const find = lookup(c.s), twice = b.skip ? known(c.s, type) : () => false, ids = L.map((row, i) => { try { if (!row || typeof row !== 'object') fail('자료를 읽을 수 없습니다'); const o = plainRow(d.fields, row, find); if (twice(o)) return null; if (d.lines && Array.isArray(o.lines)) o.lines = o.lines.map(l => plainRow(d.lines, l || {}, find)); return create(c, d, o).id; } catch (e) { if (e instanceof Fail) fail(`${i + 1}번째: ${e.message}. 아무것도 저장하지 않았습니다`); throw e; } }), n = ids.filter(Boolean).length; c.log(d.module, '한꺼번에 등록', d.label, n + '건'); return { msg: `${n}건을 저장했습니다`, ids };
+    },
+    // Quotes, orders and purchase orders from a file: one row per item line, rows with the same number make one document.
+    'POST importdocs/:type'(c, b, q, req, type) {
+      const d = ['quote', 'order', 'po'].includes(type) ? E[type] : fail('가져올 수 없는 자료입니다', 404); if (!canWrite(c, d)) fail('등록할 권한이 없습니다', 403); if (!Array.isArray(b.rows) || !b.rows.length || b.rows.length > 5000) fail('한 번에 5,000줄까지 넣을 수 있습니다'); const find = lookup(c.s), have = new Set(c.s.all(type).map(r => String(r.no))), G = new Map(); let last, skip = 0, n = 0;
+      b.rows.forEach((r, i) => { const no = String(r?.no ?? '').trim(), k = no || (r?.date || r?.partner ? `${r.date}|${r.partner}` : last) || fail(`${i + 1}번째 줄: 번호나 일자, 거래처를 적으세요`); last = k; if (!G.has(k)) G.set(k, { at: i + 1, head: r, rows: [] }); G.get(k).rows.push(r); });
+      for (const g of G.values()) { if (g.head.no && have.has(String(g.head.no).trim())) { skip++; continue; } try { const o = plainRow(d.fields, Object.fromEntries(d.fields.map(f => [f.key, g.head[f.key]])), find); o.lines = g.rows.map(r => plainRow(d.lines, Object.fromEntries(d.lines.map(f => [f.key, r['line_' + f.key]])), find)); const r = create({ ...c, quiet: true }, d, o); if (isDate(b.close || '') && o.date < b.close) c.s.upd(r.id, { moved: true }, { order: '종결', po: '종결', quote: '발송' }[type]); n++; } catch (e) { if (e instanceof Fail) fail(`${g.at}번째 줄 ${g.head.no || ''}: ${e.message}. 아무것도 저장하지 않았습니다`); throw e; } }
+      c.log(d.module, '파일 가져오기', d.label, n + '건'); return { msg: `${d.label} ${n}건을 가져왔습니다${skip ? `. 이미 있는 ${skip}건은 건너뛰었습니다` : ''}` };
+    },
     'GET e/:type/:id'(c, b, q, req, type, id) { const d = E[type] || fail('없는 자료입니다', 404), r = c.s.need(id, type); if (d.key === 'doc' || d.key === 'mail' || !canRead(c, d, r)) fail('볼 권한이 없습니다', 403); return view(c, d, r); },
     'POST e/:type/:id'(c, b, q, req, type, id) { const d = E[type] || fail('없는 자료입니다', 404), r = c.s.need(id, type); if (!canRead(c, d, r)) fail('볼 권한이 없습니다', 403); const u = patch(c, d, r, b), ch = Object.keys(u).filter(k => k[0] !== '_' && JSON.stringify(u[k]) !== JSON.stringify(r[k])); c.log(d.module, '수정', d.label, `${r.no || r.name || ''}: ${ch.map(k => d.fields.find(f => f.key === k)?.label || k).join(', ')}`); return { msg: '저장했습니다', r: view(c, d, u) }; },
     'DELETE e/:type/:id'(c, b, q, req, type, id) { const d = E[type] || fail('없는 자료입니다', 404), r = c.s.need(id, type); if (!canRead(c, d, r)) fail('볼 권한이 없습니다', 403); remove(c, d, r); c.log(d.module, '삭제', d.label, r.no || r.name || ''); return { msg: '지웠습니다' }; },
@@ -323,7 +336,7 @@ export function createHandler(db, { key, send, files, dial, taken = () => false,
 
   const mcp = createMcp(db, { limit, lvl, isDemo: co => isDemo(co), person: (s, id) => { const u = db.prepare('SELECT * FROM users WHERE id=? AND company=? AND active=1').get(id, s.co); return u && { ...u, perms: JSON.parse(u.perms), pw: undefined }; }, call: { private: PRIVATE_REPORT, canRead, get: (c, k, b, q, ...a) => API['GET ' + k](c, b, q, {}, ...a), post: (c, k, b, q, ...a) => { gate(db, c.s.co); return API['POST ' + k](c, b, q, {}, ...a); } } });
   const isDemo = co => db.prepare('SELECT code FROM companies WHERE id=?').get(co)?.code === '000000';
-  const OPEN = new Set(['login', 'setup', 'demo', 'register', 'join', 'logout', 'hook', 'pairuse', 'recover', 'forgot', 'reset', 'verify', 'sso', 'scim', 'guest', 'ics']);
+  const OPEN = new Set(['login', 'setup', 'demo', 'register', 'join', 'logout', 'hook', 'pairuse', 'recover', 'forgot', 'reset', 'verify', 'sso', 'scim', 'guest', 'ics', 'dbagent']);
   const routes = Object.entries(API).map(([k, f]) => { const [m, p] = k.split(' '); return { m, parts: p.split('/'), f }; });
   const readBody = (req, max) => new Promise((ok, no) => { const a = []; let n = 0; req.on('data', d => { n += d.length; if (n > max) { no(new Fail(`파일이 너무 큽니다(최대 ${Math.round(max / 1048576)}MB)`, 413)); req.destroy(); } else a.push(d); }); req.on('end', () => ok(Buffer.concat(a))); req.on('error', no); });
 
@@ -336,7 +349,7 @@ export function createHandler(db, { key, send, files, dial, taken = () => false,
     if (p[0] === 'events') { res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store' }); res.write(':ok\n\n'); streams.set(res, { co: c.s.co, user: c.user.id, sid: c.sid }); const t = setInterval(() => res.write(':\n\n'), 25000); req.on('close', () => { clearInterval(t); streams.delete(res); }); return; }
     const rt = routes.find(r => r.m === req.method && r.parts.length === p.length && r.parts.every((x, i) => x[0] === ':' || x === p[i])) || fail('없는 주소입니다', 404);
     let body = {}; if (req.method !== 'GET') { if (!c.scope && p[0] !== 'hook' && p[0] !== 'scim' && req.headers['x-app'] !== '1') fail('잘못된 요청입니다', 403); const raw = await readBody(req, p[0] === 'files' || p[0] === 'guest' && p[1] === 'file' ? 10485760 : p[0] === 'restore' && c.user?.role === 'admin' ? 73400320 : 5242880); if (p[0] === 'files' || p[0] === 'guest' && p[1] === 'file') body = raw; else if (raw.length) try { body = JSON.parse(raw); } catch { fail('요청 형식이 잘못됐습니다'); } if (body === null || typeof body !== 'object') fail('요청 형식이 잘못됐습니다'); }
-    if (req.method !== 'GET' && c.s && isDemo(c.s.co) && (['users', 'password', 'company', 'apikey', 'invite', 'invites', 'recovery', 'start', 'mailcfg', 'mailtest', 'mailbox', 'ssocfg', 'link', 'linkpull', 'update', 'mfa', 'restore', 'permreq', 'mailgroup', 'bundles'].includes(p[0]) || p[0] === 'policy' && ['login', 'network', 'system'].includes(body.module) || p[0] === 'e' && p[1] === 'integration')) fail('여러 사람이 함께 쓰는 체험 회사에서는 바꿀 수 없습니다', 403);
+    if (req.method !== 'GET' && c.s && isDemo(c.s.co) && (['users', 'password', 'company', 'apikey', 'invite', 'invites', 'recovery', 'start', 'mailcfg', 'mailtest', 'mailbox', 'ssocfg', 'link', 'linkpull', 'update', 'mfa', 'restore', 'permreq', 'mailgroup', 'bundles', 'dbsource', 'dbask', 'dbmap', 'dbrun', 'dbstep'].includes(p[0]) || p[0] === 'policy' && ['login', 'network', 'system'].includes(body.module) || p[0] === 'e' && p[1] === 'integration')) fail('여러 사람이 함께 쓰는 체험 회사에서는 바꿀 수 없습니다', 403);
     const args = rt.parts.flatMap((x, i) => x[0] === ':' ? [p[i]] : []), run = () => rt.f(c, body, q, req, ...args);
     const out = c.s && req.method !== 'GET' ? c.s.tx(run) : await run(); let r = await out; if (c.s?.warns?.size && r && typeof r === 'object' && !Array.isArray(r) && !r._raw) r = { ...r, warn: [...c.s.warns] };
     if (r?._raw) { res.writeHead(200, { ...r.headers, 'cache-control': 'private, max-age=3600' }); return res.end(r._raw); }
@@ -353,5 +366,5 @@ export function createHandler(db, { key, send, files, dial, taken = () => false,
   // For the directory in home.mjs: the same rules, asked before a company is known.
   handler.signup = signup; handler.knows = b => first.candidates(b).length; handler.guess = (who, ip) => { const miss = look => limit('acct:' + who, 20, 6e5, look); limit('login:' + ip + who, 8, 6e5); miss(1); return miss; };
   handler.drop = co => { for (const [res, x] of streams) if (x.co === co) { streams.delete(res); res.end(); } };
-  handler.flush = async () => { mailDue(); chatDue(); rooms.due(); await Promise.allSettled([pusher.flush(), mailer.flush(true), inbox.flush(), rooms.flush(), link.flush(), update.flush()]); }; handler.sso = sso.on; handler.ssoCodes = sso.codes; return handler;
+  handler.flush = async () => { mailDue(); chatDue(); rooms.due(); await Promise.allSettled([pusher.flush(), mailer.flush(true), inbox.flush(), rooms.flush(), link.flush(), update.flush(), dbin.flush()]); }; handler.sso = sso.on; handler.ssoCodes = sso.codes; return handler;
 }

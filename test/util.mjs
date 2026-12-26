@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict'; import { randomBytes, webcrypto } from 'node:crypto'; import { openDb } from '../server/sqlite.mjs'; import { createApp } from '../server/http.mjs';
 process.env.SIGNUP = 'on'; // the tests make many companies in one place
-export async function start(seed, pushFetch, dial) {
+export async function start(seed, pushFetch, dial, dialDb) {
   const db = openDb(':memory:'); if (seed) (await import('../server/seed.mjs')).seedDemo(db);
-  const srv = createApp(db, { key: randomBytes(32), fetch: pushFetch, dial }); await new Promise(r => srv.listen(0, '127.0.0.1', r)); const base = `http://127.0.0.1:${srv.address().port}`;
+  const srv = createApp(db, { key: randomBytes(32), fetch: pushFetch, dial, dialDb }); await new Promise(r => srv.listen(0, '127.0.0.1', r)); const base = `http://127.0.0.1:${srv.address().port}`;
   const client = (headers = {}) => { let cookie = ''; const c = async (path, body, method) => { const r = await fetch(base + '/api/' + path, { method: method || (body === undefined ? 'GET' : 'POST'), headers: { ...(cookie && { cookie }), 'x-app': '1', 'content-type': 'application/json', ...headers }, body: body === undefined ? undefined : JSON.stringify(body) }); const k = r.headers.get('set-cookie'); if (k) cookie = k.split(';')[0]; const j = await r.json(); return Object.assign(j, { _status: r.status }); }; c.ok = async (...a) => { const r = await c(...a); if (r._status !== 200) throw new Error(`${a[0]} → ${r._status} ${r.error}`); return r; }; return c; };
   return { db, srv, base, client, stop: () => { srv.closeAllConnections(); srv.close(); db.close(); } };
 }

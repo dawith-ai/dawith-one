@@ -16,7 +16,7 @@ const web = (u, o) => { if (/^[\d.]+$|^\[|(^|\.)(localhost|internal|local)$/.tes
 
 async function dial({ host, port, secure }) {
   let s = connect({ hostname: host, port }, { secureTransport: secure ? 'on' : 'starttls', allowHalfOpen: false }), r, w; const open = () => { r = s.readable.getReader(); w = s.writable.getWriter(); }; await s.opened; open();
-  return { read: async () => { const x = await r.read(); return x.done ? null : x.value; }, write: d => w.write(new TextEncoder().encode(d)), close: () => { s.close().catch(() => {}); }, startTls() { r.releaseLock(); w.releaseLock(); s = s.startTls(); open(); return s.opened; } };
+  return { read: async () => { const x = await r.read(); return x.done ? null : x.value; }, write: d => w.write(typeof d === 'string' ? new TextEncoder().encode(d) : d), close: () => { s.close().catch(() => {}); }, startTls() { r.releaseLock(); w.releaseLock(); s = s.startTls(); open(); return s.opened; } };
 }
 
 // The public address may sit on another host that forwards here (vercel/). Its word on the visitor's address and host counts only with the shared key.

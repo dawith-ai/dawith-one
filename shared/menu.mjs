@@ -82,7 +82,7 @@ export const MODULES = [
   { key: 'system', name: '시스템', desc: '회원 · 권한 · 감사', group: '관리', color: '#4b5768', icon: 'shield', groups: g(`
     회사:: 회사정보 >p:company | 시스템 정책 >p:policy
     사람·권한:: 권한관리 >p:perm | 권한 승인 대기 >p:permreq | 권한 재확인 >r:permReview | 로그인 기기 >e:device | 외부 계정 >e:extuser | 로그인 방식 >p:policy?m=login | 회사 계정 로그인 >p:ssocfg | 접속 제한 >p:policy?m=network
-    기능·연동:: AI 연결 >p:aiconfig | API 키 >p:apikeys | 메일 발송 서버 >p:mailcfg | 외부 연동 >e:integration | 검색 색인 >r:searchIndex | 백업 >p:backup | 새 버전 설치 >p:update
+    기능·연동:: AI 연결 >p:aiconfig | API 키 >p:apikeys | 기존 DB에서 가져오기 >p:dbimport | 메일 발송 서버 >p:mailcfg | 외부 연동 >e:integration | 검색 색인 >r:searchIndex | 백업 >p:backup | 새 버전 설치 >p:update
     감사·비용:: 활동로그 >r:audit | 사용 현황 >r:usage | 내부통제 >e:control | 개인정보 파기 기록 >e:purgelog | 법적 보존 >e:hold | 지원 접속 >e:support
     고객·구독:: 구독 >e:subscription | 세무사 연결 >e:agent?kind=세무사 | 세무사무소 >e:agent?kind=세무사무소 | BPO 연결 >e:agent?kind=BPO | BPO 고객사 현황 >e:client`) },
 ];

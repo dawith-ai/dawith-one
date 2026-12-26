@@ -1,7 +1,7 @@
 // Company backup and restore. Secrets (sign-in codes, mail password, invite links) are left out; records keep their ids so every link survives.
 // The second half of this file is the operator's copy: every row of a company, kept in a bucket, for putting a lost company back.
 import { randomUUID, createHash } from 'node:crypto'; import { gzipSync, gunzipSync } from 'node:zlib'; import { fail, today, addDays } from './db.mjs'; import { gate, getMeta, setMeta, MIGRATIONS } from './ops.mjs';
-const SKIP = ['mfa', 'mailcfg', 'invite', 'outmail', 'jobmark', 'apikey', 'device', 'permreq', 'roomhook', 'chatlater', 'auditcut', 'aigrant', 'recovery', 'pair', 'setup', 'mailbox', 'ssocfg', 'ssostate', 'scim', 'guest', 'linkcfg', 'updcfg', 'icslink'], LIMIT = 40 * 1048576;
+const SKIP = ['mfa', 'mailcfg', 'invite', 'outmail', 'jobmark', 'apikey', 'device', 'permreq', 'roomhook', 'chatlater', 'auditcut', 'aigrant', 'recovery', 'pair', 'setup', 'mailbox', 'ssocfg', 'ssostate', 'scim', 'guest', 'linkcfg', 'updcfg', 'icslink', 'dbsource', 'dbschema'], LIMIT = 40 * 1048576;
 export const CHUNK = 1500000;
 // Attachments are split into parts of about 40 MB, newest first. The first part also carries the records and the activity log; `at` keeps later parts in step when files are added meanwhile.
 // One-to-one talks, personal mail, and the alerts that quote them. Company copies leave them out unless the company decided otherwise and its people can see that.

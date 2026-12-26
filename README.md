@@ -47,7 +47,7 @@ Docker가 없으면 마지막 줄 대신 `npm start`로 켭니다. Node.js 22.13
 1. 회사를 만들면 나오는 **복구 코드**를 적어 둡니다. 다시 보이지 않으며, 관리자가 비밀번호를 잊었을 때 필요합니다.
 2. `포털 > 시작 안내`를 위에서부터 따라 합니다. 쓸 업무 고르기, 직원 초대, 거래처·품목, 기초잔액, 첫 견적, 휴대폰 연결, 백업까지 이어지고, 한 일은 저절로 표시됩니다.
 3. 직원은 받은 **초대 링크**에서 비밀번호만 정하면 됩니다. 링크는 7일 동안 한 번만 쓸 수 있습니다.
-4. 이미 영업 중인 회사는 `회계 > 기초잔액 개시`에 거래처별 받을 돈·줄 돈, 남은 재고, 통장 잔액을 넣습니다. 엑셀에서 붙여 넣을 수 있습니다.
+4. 이미 영업 중인 회사는 `회계 > 기초잔액 개시`에 거래처별 받을 돈·줄 돈, 남은 재고, 통장 잔액을 넣습니다. 엑셀에서 붙여 넣을 수 있습니다. 쓰던 프로그램의 거래처, 품목, 직원, 수주, 전표는 [기존 DB에서 가져오기](#기존-db에서-가져오기)로 옮깁니다.
 5. 회사 메일로 보내려면 `시스템 > 기능·연동 > 메일 발송 서버`를 설정합니다. 관리자는 `포털 > 내 프로필 설정`에서 2단계 인증을 켜세요.
 
 첫 회사를 만들면 회사 만들기와 체험은 저절로 닫힙니다. 그 뒤에는 초대받은 사람만 들어옵니다.
@@ -81,7 +81,7 @@ git commit -m "Update Dawith ONE" && git push
 
 ## 설정
 
-회사 하나가 쓸 때는 그대로 두어도 됩니다. Cloudflare에서는 `wrangler.jsonc`의 `vars`에, 비밀번호와 키는 `npx wrangler secret put 이름`으로 넣습니다. `PORT`, `HOST`, `DATA_DIR`, `BACKUP_DIR`, `TRUST_PROXY`, `MAIL_PRIVATE`, `MAIL_CA`는 회사 컴퓨터에 설치했을 때만 씁니다.
+회사 하나가 쓸 때는 그대로 두어도 됩니다. Cloudflare에서는 `wrangler.jsonc`의 `vars`에, 비밀번호와 키는 `npx wrangler secret put 이름`으로 넣습니다. `PORT`, `HOST`, `DATA_DIR`, `BACKUP_DIR`, `TRUST_PROXY`, `MAIL_PRIVATE`, `MAIL_CA`, `DB_PRIVATE`, `DB_CA`는 회사 컴퓨터에 설치했을 때만 씁니다.
 
 | 환경 변수 | 뜻 | 기본값 |
 | --- | --- | --- |
@@ -96,6 +96,8 @@ git commit -m "Update Dawith ONE" && git push
 | `PUBLIC_URL` | AI 연결에 쓰는 바깥 주소. 프록시가 `Host`를 바꿀 때만 넣으세요 | 접속한 주소 |
 | `MAIL_PRIVATE=1` | 사내망에 있는 메일 서버 연결 허용 | 꺼짐 |
 | `MAIL_CA` | 메일 서버가 사설 인증서를 쓸 때 믿을 인증서 파일 | 없음 |
+| `DB_PRIVATE=1` | 기존 DB를 가져올 때 이 서버와 같은 사내망의 DB에 바로 연결 허용 | 꺼짐 |
+| `DB_CA` | 기존 DB가 사설 인증서를 쓸 때 믿을 인증서 파일 | 없음 |
 | `PLATFORM_SMTP_HOST`, `_PORT`, `_USER`, `_PASS`, `_FROM` | 가입 확인과 비밀번호 재설정 메일을 보낼 서버. 포트는 465, 587, 2525 중 하나이고 `_FROM`이 없으면 `_USER`로 보냅니다 | 없음(메일 기능 꺼짐) |
 | `PLATFORM_URL` | 메일에 넣을 접속 주소. 예: `https://erp.example.com` | 없음(메일 기능 꺼짐) |
 | `OPS_KEY` | 운영자 화면(`/ops`)을 여는 비밀 키. 32자 이상이어야 열립니다 | 없음(닫힘) |
@@ -108,6 +110,36 @@ git commit -m "Update Dawith ONE" && git push
 PC는 왼쪽에 업무와 메뉴를 늘 띄웁니다. 폭이 1180px 이하면 같은 메뉴가 서랍으로 들어가고, 820px 이하(휴대폰)에서는 아래쪽 메뉴, 카드 목록, 아래에서 올라오는 등록 창을 씁니다. 첫 화면은 두 기기 모두 오늘 처리할 일부터 보여 줍니다.
 
 자료는 서버 한곳에 있어 어느 기기에서 바꿔도 같습니다. PC의 `포털 > 앱 다운로드`에서 QR을 띄워 휴대폰으로 찍으면 로그인된 채로 열립니다. QR은 3분 동안 한 번만 쓸 수 있고, 새 기기 승인 정책을 켰다면 관리자 승인이 필요합니다. 휴대폰에서는 브라우저의 홈 화면에 추가로 앱처럼 설치합니다.
+
+## 기존 DB에서 가져오기
+
+`시스템 > 기능·연동 > 기존 DB에서 가져오기`에서 쓰던 프로그램의 DB를 읽어 옵니다. MySQL, MariaDB, PostgreSQL, Microsoft SQL Server를 읽고, 원래 DB는 고치지 않습니다.
+
+1. **DB를 연결합니다.** 인터넷에서 열리는 DB는 주소와 계정을 넣으면 서버가 바로 읽습니다. 회사 안에만 있는 DB는 화면에서 내려받은 작은 프로그램을 회사 컴퓨터에서 켭니다. Node.js 22 이상이 필요하고, DB 주소와 비밀번호는 그 컴퓨터를 떠나지 않습니다.
+2. **표를 고릅니다.** 표와 열의 이름을 보고 맞을 것 같은 곳을 미리 골라 둡니다. 맞는지 확인하고, 1·2·3 같은 구분값은 뜻을 맞춥니다.
+3. **미리 보고 가져옵니다.** 처음 20건을 넣어 본 결과를 먼저 보여 줍니다. 날마다 바뀐 것만 다시 가져오게 할 수도 있습니다.
+
+부서, 계정과목, 거래처, 품목, 창고, 직원, 고정자산, 견적, 수주, 발주, 전표를 가져옵니다. 재고 수량과 받을 돈·줄 돈은 `기초잔액 개시`에 따로 넣습니다. 조회만 되는 계정을 새로 만들어 쓰세요.
+
+```sql
+-- MySQL, MariaDB
+CREATE USER 'reader'@'%' IDENTIFIED BY '새 비밀번호';
+GRANT SELECT ON 회사DB.* TO 'reader'@'%';
+
+-- PostgreSQL
+CREATE ROLE reader LOGIN PASSWORD '새 비밀번호';
+GRANT USAGE ON SCHEMA public TO reader;
+GRANT SELECT ON ALL TABLES IN SCHEMA public TO reader;
+
+-- Microsoft SQL Server (해당 DB에서)
+CREATE LOGIN reader WITH PASSWORD = '새 비밀번호';
+CREATE USER reader FOR LOGIN reader;
+ALTER ROLE db_datareader ADD MEMBER reader;
+```
+
+- 서버가 바로 연결할 때는 암호화 연결(TLS)과 믿을 수 있는 인증서가 있는 DB만 받습니다. Cloudflare에 설치했다면 SQL Server는 회사 컴퓨터의 프로그램으로 읽습니다. Cloudflare에서 나가는 IP는 고정이 아니므로, 접속 IP를 제한한 DB도 회사 컴퓨터의 프로그램을 쓰세요.
+- 다시 가져올 때는 원래 DB에서 바뀐 항목만 고칩니다. 여기서 이미 처리한 문서는 그대로 두고, 원래 DB에서 지운 자료도 여기서 지우지 않습니다.
+- DB에 닿을 수 없으면 `회계 > 다른 프로그램에서 옮겨 오기`에서 엑셀로 넣습니다. 프로그램을 짤 수 있으면 `POST /api/v1/<자료>/bulk`로 한 번에 1,000건까지 넣습니다.
 
 ## 각자 구독하는 AI 연결
 
@@ -159,6 +191,7 @@ PC는 왼쪽에 업무와 메뉴를 늘 띄웁니다. 폭이 1180px 이하면 �
 | `server/mailer.mjs`, `server/smtp.mjs` | 외부 메일 발송. 암호화 연결만 쓰고 실패하면 5번까지 다시 보냅니다 |
 | `server/update.mjs`, `public/care.js` | 새 버전 확인과 설치, 백업 알림 |
 | `server/link.mjs` | 팝빌(은행, 홈택스, 세금계산서 발행)과 CODEF(법인카드) 연결 |
+| `shared/dbpull.mjs`, `shared/dbguess.mjs`, `server/dbimport.mjs` | 기존 DB 읽기(회사 컴퓨터용 프로그램과 같은 파일), 표 짝짓기, 가져오기 |
 | `server/imap.mjs`, `server/inbox.mjs` | 외부 메일 받기 |
 | `server/sso.mjs` | 회사 계정 로그인(OIDC)과 사용자 동기화(SCIM) |
 | `server/room.mjs`, `public/room.js`, `public/guest.*` | 방 문서, 자동 규칙, RSS, 외부인 초대 |
@@ -186,6 +219,7 @@ PC는 왼쪽에 업무와 메뉴를 늘 띄웁니다. 폭이 1180px 이하면 �
 - 연장·야간·휴일수당은 출퇴근 기록에서 가산해 계산합니다. 상시 근로자가 5명보다 적어 가산하지 않는 회사는 정책설정 › 인사에서 바꾸세요. 교대 근무자의 휴일은 자동으로 가리지 않습니다.
 - 매출을 확정한 뒤의 반품은 장부와 재고만 바꿉니다. 수정세금계산서는 홈택스에서 직접 발행하세요.
 - 4대보험 요율은 해마다 직접 넣습니다. 지난해 요율로 급여를 만들면 화면에서 알립니다.
+- 기존 DB 가져오기는 실제 PostgreSQL 18, MySQL 8.4, MariaDB 11.4, SQL Server 2022로 시험했습니다. 더 오래된 판과, Cloudflare에서 인터넷 DB로 바로 연결하는 방식은 실제 DB로 확인하지 않았으니 미리 보기로 먼저 확인하세요. Oracle, Access, Firebird는 읽지 못합니다. 인증을 Windows 계정으로만 하는 SQL Server에는 SQL 로그인 계정이 따로 있어야 합니다.
 - 더존·이카운트와 똑같은 화면과 전용 파일은 없습니다. 다른 프로그램에서 받은 엑셀은 옮겨 오기에서 열을 맞춰 넣습니다.
 - 보육수당 비과세 한도, 의제매입 공제율, 접대비 한도, 법인세 중간예납 의무처럼 해마다 바뀌거나 회사마다 다른 값은 정책설정이나 항목에서 직접 확인해 정하세요.
 
