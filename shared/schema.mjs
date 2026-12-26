@@ -177,7 +177,7 @@ def('deleg', 'approval', '부재중 위임', 'from:시작일*~|to:종료일*~|ag
 def('approvalrule', 'approval', '전결규정', 'form:양식@form|min:금액 이상#|max:금액 미만#|line:결재선(사번, 쉼표 구분)*|name:규정명*', { ...master, admin: true, tools: [['전결규정 자동 작성', 'approvalDefaults'], ['문장으로 만들기', 'ruleDraft']] });
 
 // ── work ──
-def('task', 'work', '업무', 'name:제목*|assignee:담당*@employee|project:프로젝트@project|due:마감~|start:시작~|priority:우선순위=낮음,보통,높음,긴급|hours:예상 시간#|after:선행 업무@task|tags:태그(쉼표 구분)|goal:목표@goal|reporter:지시자@employee|checklist:체크리스트(줄바꿈)!|file:첨부&|note:내용!', { board: 'status', cal: 'due', gantt: ['start', 'due'], anyFlow: true, st: '대기,진행,검토,완료,보류', auto: 'taskAfter', chips: 'tags' });
+def('task', 'work', '업무', 'name:제목*|assignee:담당*@employee|project:프로젝트@project|due:마감~|start:시작~|priority:우선순위=낮음,보통,높음,긴급|hours:예상 시간#|after:선행 업무@task|tags:태그(쉼표 구분)|goal:목표@goal|reporter:지시자@employee|checklist:체크리스트(줄바꿈)!|file:첨부&|note:내용!', { board: 'status', cal: 'due', gantt: ['start', 'due'], anyFlow: true, st: '대기,진행,검토,완료,보류', auto: 'taskAfter', chips: 'tags', comments: true });
 def('rubric', 'work', '평가 기준', 'name:표시 이름*|points:배점*#|how:채점 기준*!|order:순서#', { ...master, admin: true });
 def('appraisal', 'hr', '개인 평가', 'month:평가 월(YYYY-MM)*|employee:직원*@employee|note:종합 의견!|score:합계#', { lines: 'name:항목*|points:배점*#|got:받은 점수#|memo:근거', sensitive: true, own: 'employee', ownRead: true, auto: 'appraise', filled: ['score'], print: true, st: '작성중,확정', lock: '확정', flow: { 작성중: [['확정', '확정']], 확정: [['다시 열기', '작성중']] } });
 def('persona', 'work', '고객 정의', 'name:고객*|kind:구분*=주 고객,함께 넓힐 고객|pain:무엇을 힘들어하고 우리는 어떻게 푸는가!|joy:어떤 경험을 주는가!|pride:우리와 함께하면 무엇이 자랑스러운가!|goal:이어진 목표@goal|note:근거와 메모!', { none: '누구를 위해 일하는지 한 줄로 적고 목표와 이으세요' });

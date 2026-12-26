@@ -1,5 +1,5 @@
 // The messenger. New messages are fitted into the page; what the person is typing, reading or has open is never drawn again.
-import { $, $$, esc, S, api, upload, toast, guard, icon, modal, ask, when, zone, nb } from './ui.js'; import { E } from '/shared/schema.mjs'; import { formatter, ALL } from '/shared/talk.mjs'; import { hit } from '/shared/cho.mjs'; import { record, refreshMe } from './app.js'; import { roomDialog } from './room.js'; import { inboxHome } from './work.js';
+import { $, $$, esc, S, api, patch, upload, toast, guard, icon, modal, ask, when, zone, nb } from './ui.js'; import { E } from '/shared/schema.mjs'; import { formatter, ALL } from '/shared/talk.mjs'; import { hit } from '/shared/cho.mjs'; import { record, refreshMe } from './app.js'; import { roomDialog } from './room.js'; import { inboxHome } from './work.js';
 const tm = s => new Date(s).toLocaleTimeString('ko-KR', { timeZone: zone(), hour: 'numeric', minute: '2-digit' }), dt = s => new Date(s).toLocaleDateString('ko-KR', { timeZone: zone(), year: 'numeric', month: 'long', day: 'numeric', weekday: 'long' }), emp = () => S.me.user.emp;
 // Korean clock time some minutes from now, rounded to ten minutes because the server checks every ten.
 const inMin = n => new Date(Math.ceil((Date.now() + n * 6e4) / 6e5) * 6e5 + 324e5).toISOString().slice(0, 16);
@@ -19,15 +19,6 @@ const reads = () => S.policy.messenger.backupPrivate ? '회사 정책에 따라 
 const EMOJI = [...'👍👎👏🙏💪👌🙌🤝✅❌❗❓⭐🔥🎉🎁❤️😀😂😅😊😍😎🤔😮😢😭😡😴🤒👀💯📌📎📅⏰📞📦🚚💰📈📉🏠🍚☕🍻🚗✈️'.matchAll(/\p{Extended_Pictographic}\uFE0F?/gu)].map(m => m[0]);
 const PIC = /\.(png|jpe?g|gif|webp)$/i, touch = () => matchMedia('(hover:none)').matches;
 const drafts = { key: () => 'draft:' + S.me.user.id, all() { try { return JSON.parse(sessionStorage[this.key()] || '{}'); } catch { return {}; } }, set(k, v) { const d = this.all(); if (v) d[k] = v; else delete d[k]; sessionStorage[this.key()] = JSON.stringify(d); } };
-// Fits a list of [key, html] into a box; whatever did not change stays the same element.
-function patch(box, L) {
-  const old = new Map([...box.children].map(x => [x.dataset.k, x])); let at = box.firstElementChild;
-  for (const [k, h] of L) {
-    let x = old.get(k); old.delete(k);
-    if (!x || x._h !== h) { const t = document.createElement('template'); t.innerHTML = h; const y = t.content.firstElementChild; y.dataset.k = k; y._h = h; if (x) { if (at === x) at = y; x.replaceWith(y); } else box.insertBefore(y, at); x = y; }
-    if (x === at) at = at.nextElementSibling; else if (x.nextElementSibling !== at) box.insertBefore(x, at);
-  } for (const x of old.values()) x.remove();
-}
 // A small panel next to a button; a click elsewhere or Escape closes it.
 function pop(btn, html, run) {
   $('.pop')?.remove(); const p = document.createElement('div'), r = btn.getBoundingClientRect(); p.className = 'pop'; p.innerHTML = html; document.body.append(p); const h = p.offsetHeight, w = p.offsetWidth;

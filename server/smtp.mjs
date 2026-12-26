@@ -5,11 +5,11 @@ export const isMail = a => typeof a === 'string' && a.length < 255 && /^[^\s<>"(
 const b64 = v => Buffer.from(v).toString('base64'), wrap = s => s.replace(/.{76}(?=.)/g, '$&\r\n'), flat = v => String(v ?? '').replace(/[\r\n\0]+/g, ' ').trim();
 // Header words are split on character boundaries so that each encoded word stays under 75 characters.
 const word = v => { v = flat(v); if (/^[\x20-\x7e]*$/.test(v)) return v; const o = []; let c = ''; for (const ch of v) { if (Buffer.byteLength(c + ch) > 42) { o.push(c); c = ''; } c += ch; } if (c) o.push(c); return o.map(x => `=?UTF-8?B?${b64(x)}?=`).join('\r\n '); };
-export function mime({ from, fromName, to, cc, replyTo, subject, text, file, date = new Date() }) {
+export function mime({ from, fromName, to, cc, replyTo, subject, text, files = [], date = new Date() }) {
   const id = `<${randomUUID()}@${from.split('@')[1]}>`, box = 'b' + randomUUID().replaceAll('-', ''), name = x => /^[\x20-\x7e]*$/.test(flat(x)) ? `"${flat(x).replace(/["\\]/g, '')}"` : word(x), body = `Content-Type: text/plain; charset=utf-8\r\nContent-Transfer-Encoding: base64\r\n\r\n${wrap(b64(text || ''))}`;
   const head = [`From: ${fromName ? name(fromName) + ' ' : ''}<${from}>`, `To: ${to.join(', ')}`, cc?.length && `Cc: ${cc.join(', ')}`, replyTo && `Reply-To: <${replyTo}>`, `Subject: ${word(subject)}`, `Date: ${date.toUTCString().replace('GMT', '+0000')}`, `Message-ID: ${id}`, 'MIME-Version: 1.0'].filter(Boolean);
-  if (!file) return `${head.join('\r\n')}\r\n${body}\r\n`; const fn = `UTF-8''${encodeURIComponent(flat(file.name)).replace(/['()*]/g, c => '%' + c.charCodeAt(0).toString(16))}`;
-  return `${head.join('\r\n')}\r\nContent-Type: multipart/mixed; boundary="${box}"\r\n\r\n--${box}\r\n${body}\r\n--${box}\r\nContent-Type: application/octet-stream\r\nContent-Transfer-Encoding: base64\r\nContent-Disposition: attachment; filename*=${fn}\r\n\r\n${wrap(b64(file.data))}\r\n--${box}--\r\n`;
+  if (!files.length) return `${head.join('\r\n')}\r\n${body}\r\n`; const fn = f => `UTF-8''${encodeURIComponent(flat(f.name)).replace(/['()*]/g, c => '%' + c.charCodeAt(0).toString(16))}`;
+  return `${head.join('\r\n')}\r\nContent-Type: multipart/mixed; boundary="${box}"\r\n\r\n--${box}\r\n${body}\r\n${files.map(f => `--${box}\r\nContent-Type: application/octet-stream\r\nContent-Transfer-Encoding: base64\r\nContent-Disposition: attachment; filename*=${fn(f)}\r\n\r\n${wrap(b64(f.data))}\r\n`).join('')}--${box}--\r\n`;
 }
 export async function smtp(dial, cfg, { to, message }) {
   let sock; const stop = setTimeout(() => sock?.close(), 25000);

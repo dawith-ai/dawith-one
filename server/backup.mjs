@@ -5,7 +5,7 @@ const SKIP = ['mfa', 'mailcfg', 'invite', 'outmail', 'jobmark', 'apikey', 'devic
 export const CHUNK = 1500000;
 // Attachments are split into parts of about 40 MB, newest first. The first part also carries the records and the activity log; `at` keeps later parts in step when files are added meanwhile.
 // One-to-one talks, personal mail, and the alerts that quote them. Company copies leave them out unless the company decided otherwise and its people can see that.
-const privy = L => { const dm = new Set(L.filter(r => r.type === 'channel' && r.data.kind === 'dm').map(r => r.id)); return r => r.type === 'mail' || dm.has(r.id) || r.type === 'message' && dm.has(r.data.channel) || r.type === 'notif' && String(r.data.link || '').startsWith('messenger/'); };
+const privy = L => { const dm = new Set(L.filter(r => r.type === 'channel' && r.data.kind === 'dm').map(r => r.id)); return r => r.type === 'mail' || dm.has(r.id) || r.type === 'message' && dm.has(r.data.channel) || r.type === 'notif' && /^(messenger|mail)\//.test(r.data.link || ''); };
 const rows = (db, co) => db.prepare('SELECT type,id,status,data,by,at,updated FROM records WHERE company=? ORDER BY ord').all(co).map(r => ({ ...r, data: JSON.parse(r.data) }));
 export function dump(s, company, withFiles, bytes, part = 1, at = new Date().toISOString(), withPrivate = false) {
   const every = rows(s.db, s.co).filter(r => !SKIP.includes(r.type)), secret = privy(every), records = withPrivate ? every : every.filter(r => !secret(r)), used = withPrivate ? null : new Set((JSON.stringify(company) + JSON.stringify(records)).match(/[\w-]{8,80}/g)); // a file nobody refers to may have come from a deleted private message

@@ -460,7 +460,6 @@ export const CMD = {
   repeatRun(s, r) { s.ins('task', { name: r.name, assignee: r.assignee, due: today(), priority: '보통' }, '대기'); s.upd(r.id, { last: today() }); return { msg: '업무를 만들었습니다' }; },
 
   pollVote(s, _, p, ctx) { const r = s.need(p.id, 'poll'); if (r.status !== '진행중' || (r.end && r.end < today())) fail('마감된 설문입니다'); if (!r.options.split(',').map(x => x.trim()).includes(p.option)) fail('보기를 고르세요'); const was = [].concat(r.votes?.[ctx.user.id] ?? []), off = r.multi && was.includes(p.option), votes = { ...r.votes, [ctx.user.id]: !r.multi ? p.option : off ? was.filter(x => x !== p.option) : [...was, p.option] }; if (r.multi && !votes[ctx.user.id].length) delete votes[ctx.user.id]; s.upd(r.id, { votes }); if (off) return { msg: '고른 것을 취소했습니다' }; return { msg: '참여했습니다' }; },
-  commentAdd(s, _, p, ctx) { const r = s.need(p.id, 'post'), t = String(p.text || '').trim(); if (!t) fail('내용을 적으세요'); s.upd(r.id, { comments: [...(r.comments || []), { by: ctx.user.name, at: new Date().toISOString(), text: t.slice(0, 1000) }] }); return { msg: '댓글을 남겼습니다' }; },
   noticeRead(s, _, p, ctx) { const r = s.need(p.id, 'notice'); s.upd(r.id, { reads: [...new Set([...(r.reads || []), ctx.user.id])] }); return { msg: '확인했습니다' }; },
 
   docSubmit(s, _, p, ctx) {
@@ -482,7 +481,7 @@ export const CMD = {
   },
   docAct(s, _, p, ctx) {
     const done = []; for (const id of Array.isArray(p.ids) ? p.ids : [p.id]) {
-      const r = s.need(id, 'doc');
+      const r = s.need(id, 'doc'); if (p.up?.[id] && p.up[id] !== r._up) fail(`${r.no}: 화면을 연 뒤에 문서가 바뀌었습니다. 내용을 다시 확인하세요`, 409);
       if (p.act === '회수') { const any = s.policy('approval', 'recallAny'); if (!(r.drafter === ctx.emp || any && ctx.user.role === 'admin') || !['진행중', '예약'].includes(r.status)) fail('기안자만, 진행 중일 때 회수할 수 있습니다', 403); if (!any && r.steps.some(x => x.status)) fail('이미 결재가 시작돼 회수할 수 없습니다'); s.upd(id, { steps: r.steps.map(({ emp, name, kind }) => ({ emp, name, kind })), idx: 0 }, '회수'); if (r.steps.some(x => x.status)) for (const e of new Set([...r.steps.map(x => x.emp), r.drafter])) if (e !== ctx.emp) notify(s, e, `회수: ${r.name}`, 'approval'); done.push(id); continue; }
       const st = r.status === '진행중' && r.steps[r.idx]; if (!st || !canAct(s, st.emp, ctx.emp)) fail(`${r.no}: 지금 결재할 차례가 아닙니다`, 403);
       if (r.drafter === ctx.emp && !s.policy('approval', 'selfApprove')) fail('기안자는 자기 문서를 결재할 수 없습니다', 403);
@@ -553,7 +552,7 @@ function openingLines(s, p) {
 // Reversing the opening entry takes the opening stock out again at the same cost.
 function openingBack(s, r, x) { const st = stock(s); for (const m of s.all('move', m => m.ref === r.no && m.status !== '취소')) { if ((st[m.item]?.wh[m.warehouse] || 0) < m.qty) fail(`${s.get(m.item).name}: 이미 쓴 재고가 있어 되돌릴 수 없습니다. 재고 실사로 맞추세요`); s.ins('move', { date: x.date, kind: '출고', warehouse: m.warehouse, item: m.item, qty: m.qty, cost: m.cost, ref: x.no, no: s.seq('MV', x.date) }, '취소'); s.upd(m.id, {}, '취소'); } }
 
-export const FREE = { __proto__: null, auditReview: ['system', 3], trainMake: ['hr', 2], approvalDefaults: ['approval', 3], ruleDefaults: ['work', 2], pinvMatch: ['purchase', 2], countMake: ['logistics', 2], elimFind: ['accounting', 2], stepCopy: ['hr', 3], stepApply: ['hr', 3], checkScan: ['ga', 2], reorderCreate: ['logistics', 2], rentBill: ['rental', 2], stmtAuto: ['accounting', 2], openingSave: ['accounting', 3], closeMonth: ['accounting', 3], depreciate: ['accounting', 2], amortize: ['accounting', 2], retireAccrue: ['accounting', 3], closeYear: ['accounting', 3], taxfileMake: ['accounting', 2], punch: ['portal', 1], payrollRun: ['hr', 3], insFromOrders: ['hr', 2], leaveNudge: ['hr', 2], attendClose: ['hr', 3], attendFill: ['hr', 2], payrollConfirm: ['hr', 3], payrollPay: ['hr', 3], payrollBack: ['hr', 3], depreciateBack: ['accounting', 3], amortizeBack: ['accounting', 3], pollVote: ['portal', 1], commentAdd: ['portal', 1], noticeRead: ['portal', 1], docSubmit: ['approval', 1], docAct: ['approval', 1] };
+export const FREE = { __proto__: null, auditReview: ['system', 3], trainMake: ['hr', 2], approvalDefaults: ['approval', 3], ruleDefaults: ['work', 2], pinvMatch: ['purchase', 2], countMake: ['logistics', 2], elimFind: ['accounting', 2], stepCopy: ['hr', 3], stepApply: ['hr', 3], checkScan: ['ga', 2], reorderCreate: ['logistics', 2], rentBill: ['rental', 2], stmtAuto: ['accounting', 2], openingSave: ['accounting', 3], closeMonth: ['accounting', 3], depreciate: ['accounting', 2], amortize: ['accounting', 2], retireAccrue: ['accounting', 3], closeYear: ['accounting', 3], taxfileMake: ['accounting', 2], punch: ['portal', 1], payrollRun: ['hr', 3], insFromOrders: ['hr', 2], leaveNudge: ['hr', 2], attendClose: ['hr', 3], attendFill: ['hr', 2], payrollConfirm: ['hr', 3], payrollPay: ['hr', 3], payrollBack: ['hr', 3], depreciateBack: ['accounting', 3], amortizeBack: ['accounting', 3], pollVote: ['portal', 1], noticeRead: ['portal', 1], docSubmit: ['approval', 1], docAct: ['approval', 1] };
 
 // ── work that company policies run once a day ──
 // Personal data past its keeping period is blanked, and what was blanked is written down.

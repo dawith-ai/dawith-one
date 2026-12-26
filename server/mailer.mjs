@@ -17,7 +17,7 @@ export function createMailer(db, { enc, dec, dial, fileOf }) {
     if (o && (o.host !== host || o.user !== user) && pass === o.pass) fail('서버나 아이디를 바꿀 때는 비밀번호를 다시 적으세요');
     const v = { host, port, from, user, pass }; o ? s.upd(o.id, v) : s.ins('mailcfg', v); return { msg: '저장했습니다. 시험 메일로 확인하세요' };
   };
-  const deliver = (s, m, to) => { const k = config(s) || fail('메일 발송 서버가 설정되지 않았습니다'), co = db.prepare('SELECT name FROM companies WHERE id=?').get(s.co).name, file = m.file && fileOf(s.co, m.file.split('|')[0]); return smtp(dial, { ...k, pass: dec(k.pass) }, { to, message: mime({ from: k.from, fromName: `${m.fromName} (${co})`, to: list(m.to), cc: list(m.cc), replyTo: isMail(m.from) ? m.from : undefined, subject: m.name, text: m.body, file }) }); };
+  const deliver = (s, m, to) => { const k = config(s) || fail('메일 발송 서버가 설정되지 않았습니다'), co = db.prepare('SELECT name FROM companies WHERE id=?').get(s.co).name, files = [m.file, ...m.files || []].filter(Boolean).map(f => fileOf(s.co, f.split('|')[0])); return smtp(dial, { ...k, pass: dec(k.pass) }, { to, message: mime({ from: k.from, fromName: `${m.fromName} (${co})`, to: list(m.to), cc: list(m.cc), replyTo: isMail(m.from) ? m.from : undefined, subject: m.name, text: m.body, files }) }); };
   const list = v => String(v || '').split(',').map(x => x.trim()).filter(isMail);
   // Puts the outside recipients of a saved mail in the queue; returns false when the company has no mail server.
   const queue = (s, mail, to) => { if (!config(s)) return false; const day = new Date(Date.now() - 864e5).toISOString(); if (s.all('outmail', x => x._at > day).reduce((a, x) => a + x.to.length, 0) + to.length > DAILY) fail(`외부 메일은 하루 ${DAILY}명까지 보낼 수 있습니다`); s.ins('outmail', { mail: mail.id, to, tries: 0, next: 0 }, '대기'); db.outmail = true; return true; };
@@ -30,7 +30,7 @@ export function createMailer(db, { enc, dec, dial, fileOf }) {
         s.tx(() => {
           const now = s.get(m.id, 'mail'); if (!err) { s.upd(x.id, { error: undefined, sentAt: new Date().toISOString() }, '보냄'); if (now) s.upd(m.id, { outState: '보냄', outError: undefined }); return; }
           const tries = x.tries + 1, end = err.permanent || tries >= MAX, msg = String(err.message || err).slice(0, 300); s.upd(x.id, { tries, error: msg, next: Date.now() + 6e4 * 4 ** tries }, end ? '실패' : '대기'); if (now) s.upd(m.id, { outState: end ? '실패' : '다시 시도', outError: msg });
-          if (end) s.ins('notif', { user: m.owner, text: `외부 메일을 보내지 못했습니다: ${m.name}`, link: 'mail/p:mail', at: new Date().toISOString() }, '새');
+          if (end) s.ins('notif', { user: m.owner, text: `외부 메일을 보내지 못했습니다: ${m.name}`, link: 'mail/p:mail?open=' + m.id, at: new Date().toISOString() }, '새');
         });
       }
     } finally { running = false; }
