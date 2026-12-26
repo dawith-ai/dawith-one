@@ -7,8 +7,10 @@ export const mint = (db, n, lead = '') => (db.tag || '') + lead + randomBytes(n)
 export const sha = s => createHash('sha256').update(s).digest('hex');
 // Business dates are Korean dates regardless of the server's own time zone.
 export const today = () => new Date(Date.now() + 9 * 36e5).toISOString().slice(0, 10);
-export const addDays = (d, n) => new Date(Date.parse(d) + n * 864e5).toISOString().slice(0, 10);
-export const addMonths = (d, n) => { const [y, m, day] = d.split('-').map(Number), t = new Date(Date.UTC(y, m - 1 + n, 1)); const last = new Date(Date.UTC(t.getUTCFullYear(), t.getUTCMonth() + 1, 0)).getUTCDate(); return new Date(Date.UTC(t.getUTCFullYear(), t.getUTCMonth(), Math.min(day || 1, last))).toISOString().slice(0, 10); };
+// A mistyped cycle of a billion days must not stop a whole list from opening, so counting ends with the calendar.
+const END = Date.UTC(9999, 11, 31);
+export const addDays = (d, n) => new Date(Math.min(Date.parse(d) + n * 864e5, END)).toISOString().slice(0, 10);
+export const addMonths = (d, n) => { const [y, m, day] = d.split('-').map(Number); if (y * 12 + m + n > 9999 * 12) return '9999-12-31'; const t = new Date(Date.UTC(y, m - 1 + n, 1)); const last = new Date(Date.UTC(t.getUTCFullYear(), t.getUTCMonth() + 1, 0)).getUTCDate(); return new Date(Date.UTC(t.getUTCFullYear(), t.getUTCMonth(), Math.min(day || 1, last))).toISOString().slice(0, 10); };
 export const dayDiff = (a, b) => Math.round((Date.parse(b) - Date.parse(a)) / 864e5);
 
 export const SCHEMA = `CREATE TABLE IF NOT EXISTS companies(id TEXT PRIMARY KEY, code TEXT UNIQUE, name TEXT, info TEXT DEFAULT '{}', created TEXT);

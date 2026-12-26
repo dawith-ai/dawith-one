@@ -43,3 +43,23 @@ test('nobody is late on a day off or on a morning they were given', async t => {
   await read('m1', '2026-12-12', '14:00'); await read('m1', '2026-12-10', '14:00'); await read('m2', '2026-12-10', '14:00'); await read('m1', '2026-12-11', '10:00'); await read('m1', '2026-12-11', '08:50'); // a reading that came in later was the earlier one
   const K = Object.fromEntries(Object.values((await a.ok('e/attend')).rows).map(r => [P.find(p => p[2] === r.employee)[0] + r.date.slice(8), r.kind])); assert.deepEqual(K, { m112: '정상', m110: '지각', m210: '정상', m111: '정상' });
 });
+
+test('sending the same thing again after a lost answer does it once', async t => {
+  const { X, a, e, f } = await world(t), login = await fetch(X.base + '/api/login', { method: 'POST', headers: { 'x-app': '1', 'content-type': 'application/json' }, body: JSON.stringify({ email: 'e@example.com', password: PW }) }), cookie = login.headers.get('set-cookie').split(';')[0];
+  const send = async (body, once, ck = cookie) => { const r = await fetch(X.base + '/api/e/task', { method: 'POST', headers: { 'x-app': '1', 'content-type': 'application/json', cookie: ck, ...(once && { 'x-once': once }) }, body: JSON.stringify(body) }); return { s: r.status, ...await r.json() }; }, n = async name => Object.values((await a.ok('e/task')).rows).filter(r => r.name === name).length;
+  await a.ok('users', { ...Object.values(await a.ok('users')).find(u => u.email === 'e@example.com'), perms: { work: 2 } }); const k = 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee', one = await send({ name: '한 번', assignee: e.emp, priority: '보통' }, k), two = await send({ name: '한 번', assignee: e.emp, priority: '보통' }, k); assert.equal(one.s, 200, one.error); assert.equal(two.id, one.id); assert.equal(await n('한 번'), 1);
+  await send({ name: '한 번', assignee: e.emp, priority: '보통' }, k.replace('a', 'b')); await send({ name: '한 번', assignee: e.emp, priority: '보통' }); assert.equal(await n('한 번'), 3, 'meant twice is done twice');
+  assert.equal((await send({ name: '' }, k.replace('a', 'c'))).s, 400); assert.equal((await send({ name: '고침', assignee: e.emp, priority: '보통' }, k.replace('a', 'c'))).s, 200, 'a refusal is not remembered');
+});
+
+test('what somebody earns, and what we pay for goods, is not told in passing', async t => {
+  const { a, h, e, f } = await world(t), it = await a.ok('e/item', { code: 'A', name: '볼트', kind: '상품', inPrice: 70, outPrice: 100 }), price = async p => { const x = Object.values((await p.ok('refs')).item).find(i => i.id === it.id); return [x.inPrice, x.outPrice]; };
+  assert.deepEqual(await price(e), [undefined, undefined]); assert.equal((await price(f))[0], 70); assert.deepEqual(await price(a), [70, 100]);
+  await a.ok('users', { ...Object.values(await a.ok('users')).find(u => u.email === 'f@example.com'), perms: { hr: 1 } }); const k = await a.ok('e/contract', { employee: e.emp, name: '근로계약', start: '2026-01-01', place: '본사', job: '사무', hours: '9-18', holiday: '토일', salary: 3000000, payday: '25일', leave: '법정' }); await a.ok('e/insreport', { date: '2026-12-01', employee: e.emp, kind: '취득', amount: 3000000 }); await a.ok(`do/contract/${k.id}/${encodeURIComponent('>서명요청')}`, {});
+  assert.equal((await f.ok('e/contract/' + k.id)).salary, undefined); assert.equal(Object.values((await f.ok('e/insreport')).rows)[0].amount, undefined); assert.equal((await h.ok('e/contract/' + k.id)).salary, 3000000); assert.equal((await e.ok('e/contract/' + k.id)).salary, 3000000, 'my own contract is mine to read');
+});
+
+test('a mistyped huge number is refused, or at least does not close the list', async t => {
+  const { a } = await world(t); assert.match((await a('e/equipment', { name: '프레스', cycle: '99999999999999999999' })).error, /너무 큽니다/); await a.ok('e/equipment', { name: '프레스', cycle: 999999999999, last: '2026-12-01' }); assert.equal(Object.values((await a.ok('e/equipment')).rows).length, 1);
+  const { addDays, addMonths } = await import('../server/db.mjs'); assert.deepEqual([addDays('2026-12-31', 1), addDays('2026-12-01', 1e12), addMonths('2026-12-31', 2), addMonths('2026-12-01', 1e9)], ['2027-01-01', '9999-12-31', '2027-02-28', '9999-12-31']);
+});

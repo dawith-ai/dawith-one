@@ -9,9 +9,12 @@ async function send(url, opts, path) {
 }
 // Reading a page again by itself is not a sign that somebody is there, so it must not keep a sign-in alive.
 let alone = 0; export const quietly = async f => { alone++; try { return await f(); } finally { alone--; } };
+// A lost answer does not mean nothing was saved. Sending the same thing again carries the same mark, and the server answers it without doing it twice.
+const unsure = new Map();
 export async function api(path, body, method) {
-  const r = await send('/api/' + path, body === undefined && !method ? { headers: { 'x-corp': S.site || '', ...(alone && { 'x-idle': '1' }) } } : { method: method || 'POST', headers: { 'content-type': 'application/json', 'x-app': '1', 'x-corp': S.site || '' }, body: JSON.stringify(body || {}) }, path);
-  const j = await r.json().catch(() => ({ error: '서버 응답을 읽지 못했습니다' }));
+  const what = method || body !== undefined ? [path, method, JSON.stringify(body || {})].join('\n') : '', old = unsure.get(what), once = old && Date.now() - old.at < 3e5 ? old.once : what && crypto.randomUUID(), lost = () => void (what && unsure.set(what, { once, at: Date.now() })); unsure.delete(what);
+  const r = await send('/api/' + path, body === undefined && !method ? { headers: { 'x-corp': S.site || '', ...(alone && { 'x-idle': '1' }) } } : { method: method || 'POST', headers: { 'content-type': 'application/json', 'x-app': '1', 'x-once': once, 'x-corp': S.site || '' }, body: JSON.stringify(body || {}) }, path).catch(e => { lost(); throw e; });
+  if (r.status >= 500) lost(); const j = await r.json().catch(() => { lost(); return { error: '서버 응답을 읽지 못했습니다' }; });
   if (!r.ok) { if (path !== 'ux') dispatchEvent(new CustomEvent('ux', { detail: r.status === 403 ? 'deny' : 'fail' })); throw Object.assign(new Error(j.error || '요청을 처리하지 못했습니다'), { status: r.status }); } for (const w of j.warn || []) toast('주의: ' + w, 1); return j;
 }
 // One dialog for however many requests are waiting. The page underneath stays as it was.
