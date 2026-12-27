@@ -26,6 +26,8 @@ Object.assign(AUTO, {
   trackFill(s, d) { const no = String(d.req).trim(), r = s.all('outreq', r => r.no === no)[0] || fail(`출고 요청 ${no}을(를) 찾을 수 없습니다`); if (['반려', '취소'].includes(r.status)) fail(`${no}은(는) ${r.status}된 요청입니다`); s.upd(r.id, { carrier: d.carrier, tracking: d.tracking }); return { ...d, req: no, date: d.date || today() }; },
 });
 
+// What was sent, not what the BOM says today: it may have been changed since.
+const sentOf = (s, r) => r.sentMat?.L || explode(s, r.item, r.qty) || [];
 Object.assign(CMD, {
   valueFix(s, _, p) {
     const month = String(p.month || ''), { rows, to, how } = valueTargets(s, month); openPeriod(s, to); let n = 0, t = 0;
@@ -47,12 +49,12 @@ Object.assign(CMD, {
   // ── outside processing: materials wait in the partner's warehouse and become the product when it comes back ──
   subconOut(s, r, p) {
     if (r.sent) fail('이미 사급 자재를 보냈습니다'); if (r.wo) fail('생산오더에 이어진 외주는 자재를 생산오더에서 투입합니다'); const L = explode(s, r.item, r.qty) || fail('이 품목의 BOM을 먼저 등록하세요'), st = stock(s), date = p.date || today(), matCost = won(sumBy(L, m => m.qty * (st[m.item]?.qty > 0 ? st[m.item].value / st[m.item].qty : s.get(m.item)?.inPrice || 0)));
-    for (const m of L) addMove(s, { date, kind: '이동', warehouse: p.warehouse, toWarehouse: p.to, item: m.item, qty: m.qty, partner: r.partner, ref: r.no }); s.upd(r.id, { sent: p.to, matCost }); return { msg: `자재 ${L.length}가지를 외주 창고로 보냈습니다` };
+    for (const m of L) addMove(s, { date, kind: '이동', warehouse: p.warehouse, toWarehouse: p.to, item: m.item, qty: m.qty, partner: r.partner, ref: r.no }); s.upd(r.id, { sent: p.to, matCost, sentMat: { L, cost: matCost } }); return { msg: `자재 ${L.length}가지를 외주 창고로 보냈습니다` };
   },
-  subconBack(s, r, p) { if (!r.sent) fail('보낸 사급 자재가 없습니다'); for (const m of explode(s, r.item, r.qty) || []) addMove(s, { date: p.date || today(), kind: '이동', warehouse: r.sent, toWarehouse: p.warehouse, item: m.item, qty: m.qty, partner: r.partner, ref: r.no }); s.upd(r.id, { sent: undefined, matCost: undefined }); return { msg: '사급 자재를 돌려받았습니다' }; },
+  subconBack(s, r, p) { if (!r.sent) fail('보낸 사급 자재가 없습니다'); for (const m of sentOf(s, r)) addMove(s, { date: p.date || today(), kind: '이동', warehouse: r.sent, toWarehouse: p.warehouse, item: m.item, qty: m.qty, partner: r.partner, ref: r.no }); s.upd(r.id, { sent: undefined, matCost: undefined, sentMat: undefined }); return { msg: '사급 자재를 돌려받았습니다' }; },
   subconIn(s, r, p) {
     if (!r.sent) fail('사급 자재를 먼저 보내세요. 자재를 보내지 않은 외주는 입고만 누르면 됩니다'); const got = Number(p.qty), date = p.date || today(); if (!(got > 0) || got > r.qty) fail(`받은 수량은 0보다 크고 ${r.qty} 이하여야 합니다`);
-    const mat = sumBy(explode(s, r.item, r.qty) || [], m => issue(s, { date, kind: '출고', warehouse: r.sent, item: m.item, qty: m.qty, ref: r.no }, '169')), fee = won(got * (r.price || 0)), m = addMove(s, { date, kind: '입고', warehouse: p.warehouse, item: r.item, qty: got, cost: mat + fee, partner: r.partner, lot: r.no, ref: r.no });
+    const mat = sumBy(sentOf(s, r), m => issue(s, { date, kind: '출고', warehouse: r.sent, item: m.item, qty: m.qty, ref: r.no }, '169')), fee = won(got * (r.price || 0)), m = addMove(s, { date, kind: '입고', warehouse: p.warehouse, item: r.item, qty: got, cost: mat + fee, partner: r.partner, lot: r.no, ref: r.no });
     if (mat + fee) post(s, { date, note: `외주 입고 ${r.no}`, source: r.no, srcId: m.id, lines: [{ a: INV[s.get(r.item).kind], debit: mat + fee }, { a: '169', credit: mat }, { a: '533', credit: fee }] }); s.upd(r.id, { got, matCost: mat, inDate: date }, '입고'); return { msg: `${got}개를 입고했습니다. 개당 원가 ${won((mat + fee) / got).toLocaleString()}원` };
   },
   moldCheck(s, r, p) { if (!p.date) fail('점검일을 적으세요'); s.upd(r.id, { checked: r.shots || 0, checkedAt: p.date, checks: [...(r.checks || []), { on: p.date, shots: r.shots || 0, note: p.note, by: s.user?.name }].slice(-100) }); return { msg: '점검을 기록했습니다. 점검 주기를 여기서부터 다시 셉니다' }; },

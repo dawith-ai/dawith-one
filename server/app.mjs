@@ -1,9 +1,9 @@
 import { looseDate, looseNumber, lifeMonths } from '../shared/loose.mjs'; import { randomBytes, randomUUID, scrypt, scryptSync, timingSafeEqual, createCipheriv, createDecipheriv } from 'node:crypto';
 import { Store, Fail, fail, mint, sha, today, addDays } from './db.mjs';
 import { E, PARAMS, SITED, customFields } from '../shared/schema.mjs'; import { columns } from './columns.mjs'; import { MODULES, viewOf } from '../shared/menu.mjs'; import { POLICIES } from '../shared/policies.mjs'; import { VERSION } from '../shared/version.mjs';
-import { CMD, HOOKS, CREATE, AUTO, FREE, SAVED, onStatus, bestPrice, docNo, autoLine, canAct, notify, attOpen, submitDue, fire, makers, openDays, BRIEF } from './domain.mjs';
+import { CMD, HOOKS, CREATE, AUTO, FREE, SAVED, onStatus, bestPrice, docNo, autoLine, canAct, notify, attOpen, submitDue, fire, makers, openDays, BRIEF, MOVES } from './domain.mjs';
 import { checkLines, openPeriod, post as journalOf } from './ledger.mjs'; import { R, runReport } from './reports.mjs'; import { think } from './ai.mjs'; import { createMcp } from './mcp.mjs'; import { createStart, permsOf, checkPw } from './start.mjs'; import { newCompany } from './seed.mjs'; import { createPush, okEndpoint } from './push.mjs';
-import { createMailer, platform } from './mailer.mjs'; import { newSecret, check } from './totp.mjs'; import { createSso } from './sso.mjs'; import { createInbox } from './inbox.mjs'; import { createRoom } from './room.mjs'; import { createLink } from './link.mjs'; import { createUpdate } from './update.mjs'; import { createDbImport, lookup, plainRow } from './dbimport.mjs'; import { dump, restore } from './backup.mjs'; import { gate, logError } from './ops.mjs'; import { createOffice, ipIn } from './office.mjs'; import { createTalk } from './talk.mjs'; import { ALL, called } from '../shared/talk.mjs'; import { agentEnd, leads, mayView } from './plus4.mjs'; import { tell } from './tell.mjs';
+import { createMailer, platform } from './mailer.mjs'; import { newSecret, check } from './totp.mjs'; import { createSso } from './sso.mjs'; import { createInbox } from './inbox.mjs'; import { createRoom } from './room.mjs'; import { createLink } from './link.mjs'; import { createUpdate } from './update.mjs'; import { createDbImport, lookup, plainRow } from './dbimport.mjs'; import { dump, restore } from './backup.mjs'; import { gate, logError } from './ops.mjs'; import { createOffice, ipIn } from './office.mjs'; import { createTalk } from './talk.mjs'; import { ALL, called } from '../shared/talk.mjs'; import { agentEnd, leads, mayView } from './plus4.mjs'; import { tell } from './tell.mjs'; import { leavers } from './plus3.mjs';
 
 export const hashPw = (pw, salt = randomBytes(16).toString('hex')) => salt + ':' + scryptSync(pw, salt, 32).toString('hex');
 export const okPw = (pw, h) => { const [s, x] = (h || ':').split(':'); return !!x && timingSafeEqual(scryptSync(String(pw), s, 32), Buffer.from(x, 'hex')); };
@@ -118,6 +118,7 @@ export function createHandler(db, { key, send, files, dial, dialDb, taken = () =
     if (d.key === 'post' || d.key === 'ticket' || d.key === 'notice' || d.key === 'wiki' || d.key === 'report') o.author = c.user.name;
     if (d.key === 'employee') { o.kind ||= '정규직'; if (o.left && o.left < today()) status = '퇴사'; } if (d.key === 'extdoc' && !o.no) o.no = docNo(s, s.policy('approval', o.kind === '접수' ? 'recvNo' : 'sendNo'), o.kind, s.get(o.dept)?.name, o.date);
     if (d.seq && !o.no) o.no = s.seq(d.seq, o.date || today());
+    else if (d.seq) { const X = MOVES.includes(d.key) ? MOVES : [d.key], used = (c.nos ??= {})[X[0]] ??= new Set(X.flatMap(t => s.all(t).map(r => r.no))); if (used.has(o.no)) fail(`${o.no}은(는) 이미 쓰는 번호입니다. 다른 번호를 적거나, 비워 두면 자동으로 매깁니다`); used.add(o.no); s.took(o.no); }
     if (!c.quiet) for (const u of { item: ['code'], account: ['code'], employee: ['code'], rasset: ['serial'] }[d.key] || []) if (s.all(d.key).some(x => x[u] === o[u])) fail(`이미 쓰는 ${d.fields.find(f => f.key === u).label}입니다`);
     if (d.key === 'partner' && o.bizno && !c.quiet) { const num = v => String(v || '').replace(/\D/g, ''), same = s.all('partner').find(p => num(p.bizno) === num(o.bizno)); if (same) s.warn(`사업자번호가 같은 거래처가 이미 있습니다: ${same.name}`); }
     let r; const h = d.hook && CREATE[d.hook]; if (h) r = h(s, o); else { r = s.ins(d.key, o, status); if (d.hook) HOOKS[d.hook](s, r); }
@@ -146,8 +147,10 @@ export function createHandler(db, { key, send, files, dial, dialDb, taken = () =
     const u = s.upd(r.id, o, st); SAVED[d.key]?.(s, u, r); if (d.key === 'task' && o.assignee && o.assignee !== r.assignee && o.assignee !== c.emp) notify(s, o.assignee, `새 업무: ${o.name}`, `work/e:task?assignee=me&open=${r.id}`); return u;
   }
   function remove(c, d, r) {
+    if (d.key === 'wiki' && r._by !== c.user.id && c.user.role !== 'admin' && !((c.user.perms.portal || 0) >= 3)) fail('다른 사람이 쓴 문서는 쓴 사람이나 관리자만 지울 수 있습니다. 내용은 누구나 고칠 수 있습니다', 403);
     const s = c.s; if (d.key === 'attend') attOpen(s, r.date); if (d.key === 'meeting' && r.status === '의사록완료' && s.policy('ga', 'meetingLock')) fail('완료한 의사록은 잠겨 있습니다'); if (d.frozen || d.ro || d.custom) fail('지울 수 없는 자료입니다. 취소로 처리하세요'); if (!canWrite(c, d, r)) fail('지울 권한이 없습니다', 403);
     if (d.st && !d.master && !d.anyFlow && r.status !== d.st[0] && d.lock?.split(',').includes(r.status)) fail(`${r.status} 상태에서는 지울 수 없습니다`);
+    if (d.key === 'rcontract' && r.status === '렌탈중') fail('물건이 나가 있는 계약입니다. 먼저 회수하세요');
     if (r.accum || Array.isArray(r.done) && r.done.length) fail('이미 상각하거나 안분한 자료입니다. 그 처리를 먼저 취소하세요');
     if (s.all('hold').some(h => h.status === '보존중' && h.target === d.key)) fail('법적 보존 중인 자료입니다');
     if (db.prepare('SELECT 1 FROM records WHERE company=? AND id<>? AND data LIKE ? LIMIT 1').get(s.co, r.id, `%"${r.id}"%`)) fail('다른 자료에서 쓰고 있어 지울 수 없습니다. 사용중지로 바꾸세요');
@@ -176,6 +179,7 @@ export function createHandler(db, { key, send, files, dial, dialDb, taken = () =
   // Moves the end of a session in use, at most once in ten minutes, never past the longest allowed day.
   const extend = c => { if (!c.born) return; const idle = c.s.policy('login', 'sessionHours') * 36e5, end = Math.min(Date.now() + idle, c.born + c.s.policy('login', 'sessionDays') * 864e5); if (Math.abs(end - c.expires) > Math.min(idle / 12, 6e5)) db.prepare('UPDATE sessions SET expires=? WHERE id=?').run(end, c.sid); };
   // Ends a person's sessions except one, with the live connections that belong to them.
+  const left = (c, d) => { if (['employee', 'order2'].includes(d.key)) for (const u of leavers(c.s)) kick(u); };
   const kick = (user, keep = '') => { db.prepare('DELETE FROM sessions WHERE user=? AND id<>?').run(user, keep); for (const [res, x] of streams) if (x.user === user && x.sid !== keep) { x.over(true); res.end(); } };
   function auth(req) {
     const bearer = req.headers.authorization?.match(/^Bearer (.+)$/)?.[1], tok = req.headers.cookie?.match(/(?:^|; )sid=([\w-]+)/)?.[1]; let u, scope, key, ses;
@@ -293,7 +297,7 @@ export function createHandler(db, { key, send, files, dial, dialDb, taken = () =
       c.log(d.module, '파일 가져오기', d.label, n + '건'); return { msg: `${d.label} ${n}건을 가져왔습니다${skip ? `. 이미 있는 ${skip}건은 건너뛰었습니다` : ''}` };
     },
     'GET e/:type/:id'(c, b, q, req, type, id) { const d = E[type] || fail('없는 자료입니다', 404), r = c.s.need(id, type); if (d.key === 'doc' || d.key === 'mail' || !canRead(c, d, r)) fail('볼 권한이 없습니다', 403); return view(c, d, r); },
-    'POST e/:type/:id'(c, b, q, req, type, id) { const d = E[type] || fail('없는 자료입니다', 404), r = c.s.need(id, type); if (!canRead(c, d, r)) fail('볼 권한이 없습니다', 403); const u = patch(c, d, r, b), ch = Object.keys(u).filter(k => k[0] !== '_' && JSON.stringify(u[k]) !== JSON.stringify(r[k])); c.log(d.module, '수정', d.label, `${r.no || r.name || ''}: ${ch.map(k => d.fields.find(f => f.key === k)?.label || k).join(', ')}`); tell(c, d, r, id); c.after = () => stir(c, d); return { msg: '저장했습니다', r: view(c, d, u) }; },
+    'POST e/:type/:id'(c, b, q, req, type, id) { const d = E[type] || fail('없는 자료입니다', 404), r = c.s.need(id, type); if (!canRead(c, d, r)) fail('볼 권한이 없습니다', 403); const u = patch(c, d, r, b); left(c, d); const ch = Object.keys(u).filter(k => k[0] !== '_' && JSON.stringify(u[k]) !== JSON.stringify(r[k])); c.log(d.module, '수정', d.label, `${r.no || r.name || ''}: ${ch.map(k => d.fields.find(f => f.key === k)?.label || k).join(', ')}`); tell(c, d, r, id); c.after = () => stir(c, d); return { msg: '저장했습니다', r: view(c, d, u) }; },
     // Comments: whoever can open the record can write one. The people concerned are told, and so is anyone called with @.
     'POST comment/:type/:id'(c, b, q, req, type, id) {
       const s = c.s, d = E[type], r = d?.comments ? s.need(id, type) : fail('댓글을 쓸 수 없는 자료입니다', 404); if (!canRead(c, d, r)) fail('볼 권한이 없습니다', 403); let L = r.comments || [];
@@ -307,7 +311,7 @@ export function createHandler(db, { key, send, files, dial, dialDb, taken = () =
       s.upd(id, { comments: L }); c.after = () => stir(c, d); return { comments: L };
     },
     'DELETE e/:type/:id'(c, b, q, req, type, id) { const d = E[type] || fail('없는 자료입니다', 404), r = c.s.need(id, type); if (!canRead(c, d, r)) fail('볼 권한이 없습니다', 403); remove(c, d, r); c.log(d.module, '삭제', d.label, r.no || r.name || ''); c.after = () => stir(c, d); return { msg: '지웠습니다' }; },
-    'POST do/:type/:id/:name'(c, b, q, req, type, id, name) { const d = E[type] || fail('없는 자료입니다', 404), r = c.s.need(id, type); if (!canRead(c, d, r)) fail('볼 권한이 없습니다', 403); const x = act(c, d, r, name, b); c.log(d.module, name.startsWith('>') ? name.slice(1) : d.do.find(a => a[1] === name)[0], d.label, r.no || r.name || ''); tell(c, d, r, id); c.after = () => { webhook(c.s, '상태 변경', d, r); stir(c, d); }; return { msg: x.msg, open: x.open }; },
+    'POST do/:type/:id/:name'(c, b, q, req, type, id, name) { const d = E[type] || fail('없는 자료입니다', 404), r = c.s.need(id, type); if (!canRead(c, d, r)) fail('볼 권한이 없습니다', 403); const x = act(c, d, r, name, b); left(c, d); c.log(d.module, name.startsWith('>') ? name.slice(1) : d.do.find(a => a[1] === name)[0], d.label, r.no || r.name || ''); tell(c, d, r, id); c.after = () => { webhook(c.s, '상태 변경', d, r); stir(c, d); }; return { msg: x.msg, open: x.open }; },
     'POST cmd/:name'(c, b, q, req, name) { const f = FREE[name] || fail('없는 명령입니다', 404); if (PERIOD.has(name) && !c.s.view && c.s.all('corp', x => x.kind === '지점' && x.status !== '중지').length) fail('화면 위에서 사업자를 고른 뒤 실행하세요'); if (lvl(c, f[0]) < f[1] && (f[0] !== 'approval' || f[1] > 1)) fail('실행할 권한이 없습니다', 403); c.ip = req.ip; const x = CMD[name](c.s, null, b || {}, c); if (name !== 'noticeRead') c.log(f[0], name, x.msg); c.after = () => push(c.s.co, null, 'refresh', { m: f[0] }); return x; },
     'POST reveal/:id'(c, b, q, req, id) { const r = c.s.need(id, 'vault'); if (!canRead(c, E.vault, r)) fail('볼 권한이 없습니다', 403); c.log('portal', '금고 열람', r.name); return { secret: dec(r.secret) }; },
     // Vouchers from another program: one row per line, rows with the same date and number make one voucher.

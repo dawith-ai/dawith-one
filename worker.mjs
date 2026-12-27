@@ -7,7 +7,8 @@ const isSite = p => /^\/(intro|install|guide|pricing|tools|legal|developers)(\/|
 function wrap(storage) {
   let depth = 0; const run = (q, a) => storage.sql.exec(q, ...a);
   return { exec: q => void storage.sql.exec(q), prepare: q => ({ all: (...a) => run(q, a).toArray(), get: (...a) => run(q, a).toArray()[0], run: (...a) => void run(q, a).toArray(), iterate: (...a) => run(q, a) }),
-    tx(fn) { if (depth) return fn(); depth++; try { return storage.transactionSync(fn); } finally { depth--; } } };
+    tx(fn) { if (depth) return fn(); depth++; try { return storage.transactionSync(fn); } finally { depth--; } },
+    step(fn) { return depth ? storage.transactionSync(fn) : this.tx(fn); } };
 }
 // Workers cannot reach private networks, so refusing redirects and literal addresses is enough here.
 const send = async (u, body) => { if (/^[\d.]+$|^\[|(^|\.)(localhost|internal|local)$/.test(u.hostname)) return; await fetch(u, { method: 'POST', body, redirect: 'manual', headers: { 'content-type': 'application/json' }, signal: AbortSignal.timeout(5000) }); };

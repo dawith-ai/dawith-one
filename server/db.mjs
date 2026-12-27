@@ -42,7 +42,7 @@ export class Cache {
 const freeze = o => { for (const k in o) if (o[k] && typeof o[k] === 'object') freeze(o[k]); return Object.freeze(o); };
 // A transaction that fails takes the cache with it, also when it was started with db.tx instead of Store.tx.
 // Objects on Cloudflare can share one process and its memory, so they share one cache; keys start with the company id.
-let pool; const guard = db => { const tx = db.tx; db.cache = globalThis.navigator?.userAgent === 'Cloudflare-Workers' ? pool ??= new Cache() : new Cache(); db.tx = fn => { try { return tx(fn); } catch (e) { db.cache.clear(); db.pending?.clear(); throw e; } }; };
+let pool; const guard = db => { const tx = db.tx; db.cache = globalThis.navigator?.userAgent === 'Cloudflare-Workers' ? pool ??= new Cache() : new Cache(); db.tx = fn => { try { return tx(fn); } catch (e) { db.cache.clear(); db.pending?.clear(); throw e; } }; const step = db.step?.bind(db); db.step = fn => { if (!step) return db.tx(fn); try { return step(fn); } catch (e) { db.cache.clear(); throw e; } }; };
 
 export class Store {
   constructor(db, company, user = { id: 'system', name: '시스템' }) { if (!db.cache) guard(db); this.db = db; this.co = company; this.user = user; this.st = {}; }
@@ -82,8 +82,12 @@ export class Store {
     this.q('INSERT INTO seqs VALUES(?,?,1) ON CONFLICT(company,key) DO UPDATE SET n=n+1').run(this.co, k);
     return `${key}-${date ? date.replaceAll('-', '') + '-' : ''}${String(this.q('SELECT n FROM seqs WHERE company=? AND key=?').get(this.co, k).n).padStart(3, '0')}`;
   }
+  // A number typed by hand that looks like one of ours moves the counter on, so the next automatic number is not the same.
+  took(no) { const m = /^([A-Z]{2})-(\d{8})-(\d{3,9})$/.exec(no); if (m) this.q('INSERT INTO seqs VALUES(?,?,?) ON CONFLICT(company,key) DO UPDATE SET n=max(n,excluded.n)').run(this.co, m[1] + m[2], +m[3]); }
   next(key) { this.q('INSERT INTO seqs VALUES(?,?,1) ON CONFLICT(company,key) DO UPDATE SET n=n+1').run(this.co, key); return this.q('SELECT n FROM seqs WHERE company=? AND key=?').get(this.co, key).n; }
   tx(fn) { return this.db.tx(fn); }
+  // One piece of a longer job: when it fails, only that piece is taken back and the reason is handed over.
+  step(fn, no) { try { return this.db.step(fn); } catch (e) { no?.(e); return null; } }
   audit(module, action, target, detail = '') {
     const prev = this.q('SELECT hash FROM audit WHERE company=? ORDER BY id DESC LIMIT 1').get(this.co)?.hash || this.all('auditcut')[0]?.hash || '', at = new Date().toISOString(), d = String(detail).slice(0, 500);
     this.q('INSERT INTO audit(company,at,user,module,action,target,detail,prev,hash) VALUES(?,?,?,?,?,?,?,?,?)').run(this.co, at, this.user.name, module, action, target, d, prev, sha([prev, at, this.user.name, module, action, target, d].join('|')));

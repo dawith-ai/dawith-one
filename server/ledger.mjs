@@ -54,7 +54,8 @@ export function addMove(s, o, counter) {
   const avg = cur.qty > 0 ? cur.value / cur.qty : item.inPrice || 0;
   const cost = o.kind === '이동' ? 0 : sg > 0 ? won(o.cost ?? q * (o.price ?? (o.kind === '조정' ? avg : item.inPrice || 0))) : cur.qty === q ? cur.value : o.back && o.cost !== undefined && cur.qty > q && cur.value >= o.cost ? won(o.cost) : won(avg * q);
   const m = s.ins('move', { ...o, back: undefined, no: s.seq('MV', o.date), qty, cost }, '정상');
-  if (counter && cost > 0) { const inv = { a: INV[item.kind] }, c = { a: counter }; post(s, { date: o.date, note: `${o.kind} ${item.name} ${q}${item.unit || ''}`, source: m.no, srcId: m.id, lines: sg > 0 ? [{ ...inv, debit: cost }, { ...c, credit: cost }] : [{ ...c, debit: cost }, { ...inv, credit: cost }] }); }
+  // A negative cost happens when stock may go below zero: goods left at a guessed price that turned out too high. The entry then runs the other way.
+  if (counter && cost) { const inv = { a: INV[item.kind] }, c = { a: counter }, [dr, cr] = sg > 0 === cost > 0 ? [inv, c] : [c, inv], v = Math.abs(cost); post(s, { date: o.date, note: `${o.kind} ${item.name} ${q}${item.unit || ''}`, source: m.no, srcId: m.id, lines: [{ ...dr, debit: v }, { ...cr, credit: v }] }); }
   return m;
 }
 // What is left of every lot of an item in one warehouse (or everywhere), the one that expires first in front.

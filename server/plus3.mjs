@@ -82,7 +82,22 @@ export function laborRows(s, m) {
   const all = sumBy(P, x => x.gross), direct = sumBy(Object.values(g), x => x), rest = all - direct, L = Object.entries(g).map(([id, v]) => ({ id, name: s.get(id)?.name, direct: won(v), share: direct ? v / direct : 0 })); let left = won(rest);
   L.forEach((r, i) => { r.common = i === L.length - 1 ? left : won(rest * r.share); left -= r.common; r.total = r.direct + r.common; }); return L.length ? L : [{ name: '배부하지 않음', direct: 0, share: 0, common: won(rest), total: won(rest) }];
 }
+// Once the last day has passed: the person is marked as gone, can no longer sign in, and the administrators hear what is left behind.
+export function leavers(s) {
+  const t = today(), L = s.all('employee', e => e.left && e.left < t && e.gone !== e.left), off = [], keep = [], rest = {}; if (!L.length) return [];
+  const add = (k, n) => { if (n) rest[k] = (rest[k] || 0) + n; }, docs = s.all('doc', d => d.status === '진행중');
+  for (const e of L) {
+    s.upd(e.id, { gone: e.left }, '퇴사'); const u = s.db.prepare('SELECT id,role FROM users WHERE company=? AND emp=? AND active=1').get(s.co, e.id);
+    if (u && u.role === 'admin') keep.push(e.name); else if (u && s.policy('hr', 'leaverOff')) { s.db.prepare('UPDATE users SET active=0 WHERE id=?').run(u.id); s.db.prepare('DELETE FROM sessions WHERE user=?').run(u.id); for (const k of ['aigrant', 'pair']) for (const r of s.all(k, r => r.user === u.id)) s.del(r.id); s.audit('system', '퇴사자 계정 끔', e.name, e.left); off.push(u.id); }
+    add('결재할 문서', docs.filter(d => d.steps[d.idx]?.emp === e.id).length); add('끝나지 않은 업무', s.all('task', x => x.assignee === e.id && !['완료', '보류'].includes(x.status)).length); add('부서장으로 있는 부서', s.all('dept', d => d.head === e.id).length); add('반복 업무', s.all('repeat', r => r.status === '사용' && r.assignee === e.id).length);
+  }
+  const R = Object.entries(rest).map(([k, n]) => `${k} ${n}건`), who = L[0].name + (L.length > 1 ? ` 외 ${L.length - 1}명` : ''), say = [off.length && '계정을 껐습니다', keep.length && `${keep.join(', ')}님은 전체 관리자라 계정을 끄지 않았습니다`, R.length && `다른 사람에게 넘기세요: ${R.join(', ')}`].filter(Boolean);
+  if (say.length) for (const u of s.db.prepare("SELECT id FROM users WHERE company=? AND role='admin' AND active=1").all(s.co)) s.ins('notif', { user: u.id, text: `퇴사 ${who}. ${say.join('. ')}`, link: rest['결재할 문서'] ? 'approval/p:approval?box=all' : rest['끝나지 않은 업무'] ? 'work/e:task' : 'system/p:perm', at: new Date().toISOString() }, '새');
+  return off;
+}
 export function dailyHr(s) {
+  leavers(s);
   const t = today(); for (const r of s.all('groupmove', r => r.status === '예정' && r.date <= t)) if (s.get(r.employee)) moveGroup(s, r);
+  for (const r of s.all('order2', r => r.status === '예정' && r.wait && r.date <= t)) s.step(() => { if (s.get(r.employee)) CMD.hrOrderApply(s, r); });
   const d = s.policy('hr', 'payDay'), next = s.policy('hr', 'payNext'); for (const add of [0, 1]) { const ym = addMonths(t.slice(0, 8) + '01', add).slice(0, 7), last = monthEnd(ym), pay = `${ym}-${String(Math.min(d, +last.slice(8))).padStart(2, '0')}`; if (dayDiff(t, pay) !== 3) continue; const m = next ? addMonths(ym + '-01', -1).slice(0, 7) : ym, L = s.all('payslip', x => x.month === m); if (s.all('payslip').length && !L.some(x => x.status !== '작성중')) roleNotify(s, 'hr', `급여 지급일이 3일 남았습니다. ${m} 급여대장을 ${L.length ? '확정하세요' : '만들고 확정하세요'}`, `hr/r:payroll?month=${m}`); }
 }

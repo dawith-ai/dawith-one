@@ -79,7 +79,7 @@ Object.assign(FREE, { vatAdjMake: ['accounting', 2], vatSettle: ['accounting', 3
 
 // Once a day, next to policyJobs.
 export function dailyPlus(s) {
-  const t = today(), quiet = f => { try { return f(); } catch { return null; } }, all = s.policy('accounting', 'fixedDraft') ? '임시 전표' : '';
+  const t = today(), quiet = f => s.step(f), all = s.policy('accounting', 'fixedDraft') ? '임시 전표' : '';
   for (const f of s.all('fixedcost', f => f.status === '사용' && (!f.end || f.end >= t))) { const how = f.how || all; if (!how) continue; for (const ym of [t.slice(0, 7), addMonths(t.slice(0, 8) + '01', 1).slice(0, 7)]) { const d = payDate(s, f, ym); if (d > t || (f.lastMade || '') >= ym) continue; quiet(() => {
     if (how === '임시 전표' && f.account) post(s, { date: d < t.slice(0, 8) + '01' ? t : d, note: `고정비 ${f.name}`, source: '고정비', srcId: f.id, status: '임시', lines: [{ account: f.account, debit: f.amount, partner: f.partner }, { a: '253', credit: f.amount, partner: f.partner }] });
     else if (how === '이체 만들기' && f.account) { const P = s.get(f.partner); s.ins('transfer', { date: d, name: f.name, partner: f.partner, account: f.account, amount: f.amount, bank: f.bank, toBank: P?.payBank, toNumber: P?.payNo, toHolder: P?.payHolder, fixed: f.id }, '대기'); }
